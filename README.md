@@ -151,7 +151,49 @@ and then install kernel
 
     apt install linux-image-marvell
 
-After that we need to create uboot image files
+After that the U-Boot image files (`/boot/uImage` and `/boot/uInitrd`) have to be
+created. You can let `flash-kernel` build them and keep them up to date on every
+future kernel update automatically (recommended), or wrap them by hand.
+
+## Recommended: set up flash-kernel
+
+`flash-kernel` hooks into the kernel and initramfs package scripts, so
+`/boot/uImage` and `/boot/uInitrd` are (re)built automatically whenever apt
+installs or upgrades `linux-image-marvell`. This also takes care of all future
+kernel updates (see [Kernel updates](#kernel-updates)), so you never have to run
+`mkimage` over the serial console again.
+
+    apt install flash-kernel u-boot-tools
+
+Debian Bookworm's `flash-kernel` database does not know the ix2-200 (it only
+ships the *Iomega Iconnect*), so out of the box it fails with
+`Unsupported platform 'Iomega StorCenter ix2-200'`. Add a one-time custom entry.
+It encodes the same DTB-append and load addresses as the manual `mkimage`
+commands below, so the images it produces are equivalent.
+
+Create `/etc/flash-kernel/db` with the following content. The `Machine:` line
+must match `/proc/device-tree/model` exactly (`cat /proc/device-tree/model`),
+otherwise flash-kernel refuses to run.
+
+```
+Machine: Iomega StorCenter ix2-200
+Kernel-Flavors: kirkwood marvell
+DTB-Id: kirkwood-iomega_ix2_200.dtb
+DTB-Append: yes
+U-Boot-Kernel-Address: 0x00008000
+U-Boot-Initrd-Address: 0x0
+Boot-Kernel-Path: /boot/uImage
+Boot-Initrd-Path: /boot/uInitrd
+Required-Packages: u-boot-tools
+```
+
+Then build the images:
+
+    flash-kernel
+
+## Manual alternative
+
+If you would rather not use flash-kernel, create the U-Boot image files by hand:
 
     cd /boot
     cp /usr/lib/linux-image-6.1.0-18-marvell/kirkwood-iomega_ix2_200.dtb /boot
@@ -200,18 +242,18 @@ If it boothed then you can reboot to u-boot prompt, run those setenv command aga
 
 # Kernel updates
 
-After apt has updated your kernel you have to re generate the U-Boot images
+If you set up `flash-kernel` in [step 7](#7-install-kernel), kernel updates are
+handled automatically: apt regenerates `/boot/uImage` and `/boot/uInitrd` on
+every `linux-image-marvell` upgrade, so there is nothing to do here.
 
-Replace `VERSION` with your new kernel version. Version number should be visible if you `ls /boot`.
+If you build the images manually, regenerate them by hand after each kernel
+update. Replace `VERSION` with your new kernel version (visible with `ls /boot`).
 
     cd /boot
     cp /usr/lib/linux-image-VERSION-marvell/kirkwood-iomega_ix2_200.dtb /boot
     cat vmlinuz-VERSION-marvell kirkwood-iomega_ix2_200.dtb > vmlinuz_with_dtb
     mkimage -A arm -O linux -T kernel  -C none -a 0x00008000 -e 0x00008000 -n kernel -d vmlinuz_with_dtb uImage
     mkimage -A arm -O linux -T ramdisk -C none -a 0x00000000 -e 0x00000000 -n initramfs -d initrd.img-VERSION-marvell uInitrd
-
-## TODO
-It is probably possible to automate those steps with some APT hooks but I haven't looked into it yet.
 
 # Links
 
