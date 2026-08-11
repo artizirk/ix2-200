@@ -1,3 +1,5 @@
+
+
 # Follow at your own risk!
 
 But those should be general instructions for getting normal Debian installed
@@ -157,7 +159,7 @@ After that we need to create uboot image files
     cp /usr/lib/linux-image-6.1.0-18-marvell/kirkwood-iomega_ix2_200.dtb /boot
     cat vmlinuz-6.1.0-18-marvell kirkwood-iomega_ix2_200.dtb > vmlinuz_with_dtb
     mkimage -A arm -O linux -T kernel  -C none -a 0x00008000 -e 0x00008000 -n kernel -d vmlinuz_with_dtb uImage
-    mkimage -A arm -O linux -T ramdisk -C none -a 0x00000000 -e 0x00000000 -n initramfs -d initrd.gz uInitrd
+    mkimage -A arm -O linux -T ramdisk -C none -a 0x00000000 -e 0x00000000 -n initramfs -d initrd.img-6.1.0-18-marvell uInitrd
 
 # 8. Finish install
 
