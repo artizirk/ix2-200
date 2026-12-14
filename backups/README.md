@@ -4,12 +4,17 @@
   - SHA-256: `6c2bd15ecf90d90a11f14d18af7a09d5aeb835a685d656e61dd8ee9831c04fa5`
   - CRC32: `e614bfa4` (matches U-Boot `crc32 0x02000000 0x2000000`)
 - `ix2-200-nand.bin.sha256` / `.crc32` — checksum files.
+- `ix2-200-nand-oob.bin` — full 1 MiB NAND OOB/spare-area dump (65,536 pages x 16 bytes).
+  - SHA-256: `41dd649257eb658902b5b39a242cdc9f1310e97c1ce222262b5943436530ba9c`
+  - CRC32: `8426cafc` (matches U-Boot `crc32` of the RAM OOB buffer)
+- `ix2-200-nand-oob.bin.sha256` / `.crc32` — checksum files.
 - `ix2-200-uboot-env.txt` — stock U-Boot environment output (`printenv`).
 
 Dumped from the live board's stock U-Boot `Marvell>>` prompt over the CP210x UART
 using `nand read 0x02000000 0x0 0x2000000` and a RAM helper that transmitted
-the buffer at 500000 baud. NAND write-protect/OOB area is not included; data
-area only.
+the buffer at 500000 baud. The OOB area was read page-by-page with the `0x50`
+READOOB command via the NAND controller window at `0xf9000000` and transferred
+the same way.
 
 ## Contents
 
@@ -84,8 +89,16 @@ No serial numbers, passwords, private keys, certificates, SSH keys, or user file
 are present. The root NAND partition is empty; the application/root data lives on
 the hard disks and is not part of this dump.
 
+### OOB / spare area
+
+- 1,048,576 bytes = 65,536 pages x 16-byte spare area.
+- All bad-block marker bytes (spare byte 5 in the first two pages of each block) are `0xFF`; no bad blocks.
+- Bytes 4, 5, and 8..15 are `0xFF` on every page.
+- Bytes 0..3 and 6..7 contain per-page 1-bit Hamming ECC parity for the 14,237 programmed pages
+  (unprogrammed pages keep all `0xFF` spare bytes).
+
 ## Restore caveat
 
-This is a data-area-only dump and does not include NAND OOB/ECC bytes or bad-block
-markers. Prefer restoring via U-Boot `nand write` so ECC/OOB is generated correctly
-rather than programming the raw 32 MiB file directly with an external programmer.
+The data-area dump can be restored via U-Boot `nand write` so ECC/OOB is regenerated.
+For an exact raw-chip restore including ECC and bad-block metadata, use
+`ix2-200-nand.bin` together with `ix2-200-nand-oob.bin`.
