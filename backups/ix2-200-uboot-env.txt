@@ -1,0 +1,72 @@
+baudrate=115200
+loads_echo=0
+rootpath=/mnt/ARM_FS/
+CASset=min
+MALLOC_len=1
+image_name=uImage
+standalone=fsload 0x2000000 $(image_name);setenv bootargs $(console) root=/dev/mtdblock0 rw ip=$(ipaddr):$(serverip)$(bootargs_end) $(mvPhoneConfig); bootm 0x2000000;
+ethmtu=1500
+eth1mtu=1500
+mvPhoneConfig=mv_phone_config=dev0:fxs,dev1:fxs
+mvNetConfig=mv_net_config=(00:11:88:0f:62:81,0:1:2:3),mtu=1500
+usb0Mode=host
+yuk_ethaddr=00:00:00:EE:51:81
+nandEcc=1bit
+netretry=no
+rcvrip=169.254.100.100
+loadaddr=0x02000000
+FanHysteresis=2
+FanTempStart=58
+bootargs_end=:::DB88FXX81:eth1:none
+bootargs_root=root=/dev/sda1 rw
+kernel@nand=nand read.e 2000000 900000 300000
+console=console=ttyS0,115200 mtdparts=nand_mtd:0x100000@0(uboot)ro,0x20000@0xA0000(uboot_env),0x300000@0x900000(kernel),0x1400000@0xC00000(root),0x6000000@0x2000000(root2),0x300000@0x100000(iomega_zImage),0x300000@0x540000(iomega_initrd)
+ethprime=egiga1
+filesize=1bda53
+fileaddr=200000
+netmask=255.255.255.0
+ipaddr=192.168.1.11
+ethaddr=00:D0:B8:11:C7:D4
+eth1addr=00:D0:B8:11:C7:D4
+uboot_start=0x0
+uboot_size=0xc0000
+env_start=0xa0000
+env_size=0x20000
+kernel_start=0x100000
+kernel_size=0x300000
+initrd_start=0x540000
+initrd_size=0x300000
+flash_load=run make_boot_args load1 load2 boot
+load1=nand read.e 0x2000000 $(kernel_start) $(kernel_size)
+load2=nand read.e 0x4500000 $(initrd_start) $(initrd_size)
+boot=bootm 0x2000000 0x4500000
+make_boot_args=setenv bootargs console=ttyS0,115200 mtdparts=nand_mtd:;setenv bootargs $(bootargs)$(uboot_size)@$(uboot_start)(uboot),;setenv bootargs $(bootargs)$(env_size)@$(env_start)(env),;setenv bootargs $(bootargs)$(kernel_size)@$(kernel_start)(zImage),;setenv bootargs $(bootargs)$(initrd_size)@$(initrd_start)(initrd),;setenv bootargs $(bootargs)128m@0x0(flash);
+iomega=123
+serverip=10.0.0.1
+autoload=yes
+arcNumber=1682
+loadfiles=ide reset; ext2load ide 0:1 0x00800000 /uImage; ext2load ide 0:1 0x01A00000 /uInitrd;
+bootargs=console=ttyS0,115200 root=/dev/md0
+bootcmd=run loadfiles; bootm 0x00800000 0x01A00000;
+stdin=serial
+stdout=serial
+stderr=serial
+mainlineLinux=yes
+enaMonExt=no
+enaCpuStream=no
+enaWrAllo=no
+pexMode=RC
+disL2Cache=no
+setL2CacheWT=yes
+disL2Prefetch=yes
+enaICPref=yes
+enaDCPref=yes
+sata_dma_mode=yes
+netbsd_en=no
+vxworks_en=no
+bootdelay=3
+disaMvPnp=no
+hddPowerCtrl=no
+enaAutoRecovery=no
+ethact=egiga1
+Environment size: 2315/16380 bytes
