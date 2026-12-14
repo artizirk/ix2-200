@@ -2,7 +2,7 @@
 
 Date: 2026-12-14
 Target: Iomega ix2-200, Marvell Kirkwood 88F6281 (Feroceon ARMv5TE), 32 MB NAND
-BootROM: 1.11 (`bootrom111.bin`, 12 KB)
+BootROM: 1.11 (`bootrom/bootrom111.bin`, 12 KB)
 U-Boot: stock `U-Boot 1.1.4 (Sep  8 2009 - 09:31:54)`, Marvell 3.4.14
 
 ## TL;DR
@@ -511,11 +511,11 @@ not in `XmodemReceiveImage` (it was in detection `UartReadByte`).
 - `ft2232-openocd-reset.cfg` — reset-only OpenOCD config (custom `RESET`
   signal, previously used before full JTAG wiring).
 - `jtag.md` — JTAG wiring and OpenOCD usage.
-- `bootrom111.bin` — stock BootROM dump (12 KB).
-- `bootrom111.log` — U-Boot `md.b` dump of BootROM.
-- `bootrom121.bin`, `bootrom121.dis`, `bootrom121.txt` — second ROM dump /
+- `bootrom/bootrom111.bin` — stock BootROM dump (12 KB).
+- `bootrom/bootrom111.log` — U-Boot `md.b` dump of BootROM.
+- `bootrom/bootrom121.bin`, `bootrom/bootrom121.dis`, `bootrom/bootrom121.txt` — second ROM dump /
   disassembly used for comparison.
-- `ghidra_ix2-200/` — annotated Ghidra project (`bootrom111.bin`).
+- `bootrom/ghidra_ix2-200/` — annotated Ghidra project (`bootrom111.bin`).
 - `u-boot/` — U-Boot source/build, including `u-boot/build/u-boot.kwb`.
 
 ## Current board state (after these tests)

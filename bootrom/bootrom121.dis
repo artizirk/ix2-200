@@ -1,0 +1,775 @@
+
+dump.elf:     file format elf32-littlearm
+
+
+Disassembly of section .data:
+
+ff000000 <_binary_bootrom_bin_start>:
+ff000000:	ea00000e 	b	ff000040 <_binary_bootrom_bin_start+0x40>
+ff000004:	e59ff014 	ldr	pc, [pc, #20]	; ff000020 <_binary_bootrom_bin_end+0xfffff420>
+ff000008:	e59ff014 	ldr	pc, [pc, #20]	; ff000024 <_binary_bootrom_bin_end+0xfffff424>
+ff00000c:	e59ff014 	ldr	pc, [pc, #20]	; ff000028 <_binary_bootrom_bin_end+0xfffff428>
+ff000010:	e59ff014 	ldr	pc, [pc, #20]	; ff00002c <_binary_bootrom_bin_end+0xfffff42c>
+ff000014:	e59ff014 	ldr	pc, [pc, #20]	; ff000030 <_binary_bootrom_bin_end+0xfffff430>
+ff000018:	e59ff014 	ldr	pc, [pc, #20]	; ff000034 <_binary_bootrom_bin_end+0xfffff434>
+ff00001c:	e59ff014 	ldr	pc, [pc, #20]	; ff000038 <_binary_bootrom_bin_end+0xfffff438>
+ff000020:	ffff0224 			; <UNDEFINED> instruction: 0xffff0224
+ff000024:	ffff0230 			; <UNDEFINED> instruction: 0xffff0230
+ff000028:	ffff023c 			; <UNDEFINED> instruction: 0xffff023c
+ff00002c:	ffff0248 			; <UNDEFINED> instruction: 0xffff0248
+ff000030:	ffff0254 			; <UNDEFINED> instruction: 0xffff0254
+ff000034:	ffff0260 			; <UNDEFINED> instruction: 0xffff0260
+ff000038:	ffff026c 			; <UNDEFINED> instruction: 0xffff026c
+ff00003c:	00000121 	andeq	r0, r0, r1, lsr #2
+ff000040:	e3a00000 	mov	r0, #0
+ff000044:	e59f222c 	ldr	r2, [pc, #556]	; ff000278 <_binary_bootrom_bin_end+0xfffff678>
+ff000048:	e5921000 	ldr	r1, [r2]
+ff00004c:	e2013008 	and	r3, r1, #8
+ff000050:	e3530000 	cmp	r3, #0
+ff000054:	1a000002 	bne	ff000064 <_binary_bootrom_bin_start+0x64>
+ff000058:	e3811008 	orr	r1, r1, #8
+ff00005c:	e5821000 	str	r1, [r2]
+ff000060:	e5921000 	ldr	r1, [r2]
+ff000064:	e3a03000 	mov	r3, #0
+ff000068:	ee2f3f1b 	mcr	15, 1, r3, cr15, cr11, {0}
+ff00006c:	e59f2208 	ldr	r2, [pc, #520]	; ff00027c <_binary_bootrom_bin_end+0xfffff67c>
+ff000070:	e5921000 	ldr	r1, [r2]
+ff000074:	e3c11cff 	bic	r1, r1, #65280	; 0xff00
+ff000078:	e3c110ff 	bic	r1, r1, #255	; 0xff
+ff00007c:	e3710801 	cmn	r1, #65536	; 0x10000
+ff000080:	1a000003 	bne	ff000094 <_binary_bootrom_bin_start+0x94>
+ff000084:	e5921000 	ldr	r1, [r2]
+ff000088:	e3c114ff 	bic	r1, r1, #-16777216	; 0xff000000
+ff00008c:	e3c118ff 	bic	r1, r1, #16711680	; 0xff0000
+ff000090:	e5821000 	str	r1, [r2]
+ff000094:	e59f21e0 	ldr	r2, [pc, #480]	; ff00027c <_binary_bootrom_bin_end+0xfffff67c>
+ff000098:	e5922000 	ldr	r2, [r2]
+ff00009c:	e3a01902 	mov	r1, #32768	; 0x8000
+ff0000a0:	e0112002 	ands	r2, r1, r2
+ff0000a4:	0a00000b 	beq	ff0000d8 <_binary_bootrom_bin_start+0xd8>
+ff0000a8:	e59f21d0 	ldr	r2, [pc, #464]	; ff000280 <_binary_bootrom_bin_end+0xfffff680>
+ff0000ac:	e5921000 	ldr	r1, [r2]
+ff0000b0:	e3c11080 	bic	r1, r1, #128	; 0x80
+ff0000b4:	e5821000 	str	r1, [r2]
+ff0000b8:	e59f21c4 	ldr	r2, [pc, #452]	; ff000284 <_binary_bootrom_bin_end+0xfffff684>
+ff0000bc:	e5921000 	ldr	r1, [r2]
+ff0000c0:	e3c11080 	bic	r1, r1, #128	; 0x80
+ff0000c4:	e5821000 	str	r1, [r2]
+ff0000c8:	e59f21b8 	ldr	r2, [pc, #440]	; ff000288 <_binary_bootrom_bin_end+0xfffff688>
+ff0000cc:	e5921000 	ldr	r1, [r2]
+ff0000d0:	e3c1120f 	bic	r1, r1, #-268435456	; 0xf0000000
+ff0000d4:	e5821000 	str	r1, [r2]
+ff0000d8:	e10f5000 	mrs	r5, CPSR
+ff0000dc:	e3c5501f 	bic	r5, r5, #31
+ff0000e0:	e38550d3 	orr	r5, r5, #211	; 0xd3
+ff0000e4:	e121f005 	msr	CPSR_c, r5
+ff0000e8:	e3a05000 	mov	r5, #0
+ff0000ec:	ee075f17 	mcr	15, 0, r5, cr7, cr7, {0}
+ff0000f0:	ee075f16 	mcr	15, 0, r5, cr7, cr6, {0}
+ff0000f4:	ee075f15 	mcr	15, 0, r5, cr7, cr5, {0}
+ff0000f8:	ee085f17 	mcr	15, 0, r5, cr8, cr7, {0}
+ff0000fc:	e59f2174 	ldr	r2, [pc, #372]	; ff000278 <_binary_bootrom_bin_end+0xfffff678>
+ff000100:	e3a03010 	mov	r3, #16
+ff000104:	e5924000 	ldr	r4, [r2]
+ff000108:	e1c44003 	bic	r4, r4, r3
+ff00010c:	e5824000 	str	r4, [r2]
+ff000110:	ee3f1f11 	mrc	15, 1, r1, cr15, cr1, {0}
+ff000114:	e3811505 	orr	r1, r1, #20971520	; 0x1400000
+ff000118:	ee2f1f11 	mcr	15, 1, r1, cr15, cr1, {0}
+ff00011c:	e3a04003 	mov	r4, #3
+ff000120:	ee034f10 	mcr	15, 0, r4, cr3, cr0, {0}
+ff000124:	e59f4160 	ldr	r4, [pc, #352]	; ff00028c <_binary_bootrom_bin_end+0xfffff68c>
+ff000128:	ee024f10 	mcr	15, 0, r4, cr2, cr0, {0}
+ff00012c:	e3a03601 	mov	r3, #1048576	; 0x100000
+ff000130:	e3a02000 	mov	r2, #0
+ff000134:	e3a01d06 	mov	r1, #384	; 0x180
+ff000138:	e59f0150 	ldr	r0, [pc, #336]	; ff000290 <_binary_bootrom_bin_end+0xfffff690>
+ff00013c:	e1825000 	orr	r5, r2, r0
+ff000140:	e5845000 	str	r5, [r4]
+ff000144:	e2844004 	add	r4, r4, #4
+ff000148:	e0822003 	add	r2, r2, r3
+ff00014c:	e2411001 	sub	r1, r1, #1
+ff000150:	e3510000 	cmp	r1, #0
+ff000154:	1afffff8 	bne	ff00013c <_binary_bootrom_bin_start+0x13c>
+ff000158:	e3a0233a 	mov	r2, #-402653184	; 0xe8000000
+ff00015c:	e3a0107d 	mov	r1, #125	; 0x7d
+ff000160:	e59f012c 	ldr	r0, [pc, #300]	; ff000294 <_binary_bootrom_bin_end+0xfffff694>
+ff000164:	e1825000 	orr	r5, r2, r0
+ff000168:	e5845000 	str	r5, [r4]
+ff00016c:	e2844004 	add	r4, r4, #4
+ff000170:	e0822003 	add	r2, r2, r3
+ff000174:	e2411001 	sub	r1, r1, #1
+ff000178:	e3510000 	cmp	r1, #0
+ff00017c:	1afffff8 	bne	ff000164 <_binary_bootrom_bin_start+0x164>
+ff000180:	e3a0220d 	mov	r2, #-805306368	; 0xd0000000
+ff000184:	e59f0104 	ldr	r0, [pc, #260]	; ff000290 <_binary_bootrom_bin_end+0xfffff690>
+ff000188:	e1825000 	orr	r5, r2, r0
+ff00018c:	e5845000 	str	r5, [r4]
+ff000190:	e2844004 	add	r4, r4, #4
+ff000194:	e3a02336 	mov	r2, #-671088640	; 0xd8000000
+ff000198:	e59f00f0 	ldr	r0, [pc, #240]	; ff000290 <_binary_bootrom_bin_end+0xfffff690>
+ff00019c:	e1825000 	orr	r5, r2, r0
+ff0001a0:	e5845000 	str	r5, [r4]
+ff0001a4:	e2844004 	add	r4, r4, #4
+ff0001a8:	e59f20e8 	ldr	r2, [pc, #232]	; ff000298 <_binary_bootrom_bin_end+0xfffff698>
+ff0001ac:	e59f00e0 	ldr	r0, [pc, #224]	; ff000294 <_binary_bootrom_bin_end+0xfffff694>
+ff0001b0:	e1825000 	orr	r5, r2, r0
+ff0001b4:	e5845000 	str	r5, [r4]
+ff0001b8:	ee3f0ffa 	mrc	15, 1, r0, cr15, cr10, {7}
+ff0001bc:	e3800303 	orr	r0, r0, #201326592	; 0xc000000
+ff0001c0:	ee2f0ffa 	mcr	15, 1, r0, cr15, cr10, {7}
+ff0001c4:	e59f00d0 	ldr	r0, [pc, #208]	; ff00029c <_binary_bootrom_bin_end+0xfffff69c>
+ff0001c8:	e59f10d0 	ldr	r1, [pc, #208]	; ff0002a0 <_binary_bootrom_bin_end+0xfffff6a0>
+ff0001cc:	e3a02020 	mov	r2, #32
+ff0001d0:	e3a03005 	mov	r3, #5
+ff0001d4:	ee114f10 	mrc	15, 0, r4, cr1, cr0, {0}
+ff0001d8:	e1844003 	orr	r4, r4, r3
+ff0001dc:	ee014f10 	mcr	15, 0, r4, cr1, cr0, {0}
+ff0001e0:	e1a00000 	nop			; (mov r0, r0)
+ff0001e4:	e1a00000 	nop			; (mov r0, r0)
+ff0001e8:	f5d0f000 	pld	[r0]
+ff0001ec:	e0800002 	add	r0, r0, r2
+ff0001f0:	e1500001 	cmp	r0, r1
+ff0001f4:	1afffffb 	bne	ff0001e8 <_binary_bootrom_bin_start+0x1e8>
+ff0001f8:	ee3f0ffa 	mrc	15, 1, r0, cr15, cr10, {7}
+ff0001fc:	e3c00303 	bic	r0, r0, #201326592	; 0xc000000
+ff000200:	e3800403 	orr	r0, r0, #50331648	; 0x3000000
+ff000204:	ee2f0ffa 	mcr	15, 1, r0, cr15, cr10, {7}
+ff000208:	ee111f10 	mrc	15, 0, r1, cr1, cr0, {0}
+ff00020c:	e3811a01 	orr	r1, r1, #4096	; 0x1000
+ff000210:	ee011f10 	mcr	15, 0, r1, cr1, cr0, {0}
+ff000214:	e3a00000 	mov	r0, #0
+ff000218:	e59fd084 	ldr	sp, [pc, #132]	; ff0002a4 <_binary_bootrom_bin_end+0xfffff6a4>
+ff00021c:	e59f1084 	ldr	r1, [pc, #132]	; ff0002a8 <_binary_bootrom_bin_end+0xfffff6a8>
+ff000220:	e12fff31 	blx	r1
+ff000224:	e3a00004 	mov	r0, #4
+ff000228:	e59f107c 	ldr	r1, [pc, #124]	; ff0002ac <_binary_bootrom_bin_end+0xfffff6ac>
+ff00022c:	e1a0f001 	mov	pc, r1
+ff000230:	e3a00008 	mov	r0, #8
+ff000234:	e59f1070 	ldr	r1, [pc, #112]	; ff0002ac <_binary_bootrom_bin_end+0xfffff6ac>
+ff000238:	e1a0f001 	mov	pc, r1
+ff00023c:	e3a0000c 	mov	r0, #12
+ff000240:	e59f1064 	ldr	r1, [pc, #100]	; ff0002ac <_binary_bootrom_bin_end+0xfffff6ac>
+ff000244:	e1a0f001 	mov	pc, r1
+ff000248:	e3a00010 	mov	r0, #16
+ff00024c:	e59f1058 	ldr	r1, [pc, #88]	; ff0002ac <_binary_bootrom_bin_end+0xfffff6ac>
+ff000250:	e1a0f001 	mov	pc, r1
+ff000254:	e3a00014 	mov	r0, #20
+ff000258:	e59f104c 	ldr	r1, [pc, #76]	; ff0002ac <_binary_bootrom_bin_end+0xfffff6ac>
+ff00025c:	e1a0f001 	mov	pc, r1
+ff000260:	e3a00018 	mov	r0, #24
+ff000264:	e59f1040 	ldr	r1, [pc, #64]	; ff0002ac <_binary_bootrom_bin_end+0xfffff6ac>
+ff000268:	e1a0f001 	mov	pc, r1
+ff00026c:	e3a0001c 	mov	r0, #28
+ff000270:	e59f1034 	ldr	r1, [pc, #52]	; ff0002ac <_binary_bootrom_bin_end+0xfffff6ac>
+ff000274:	e1a0f001 	mov	pc, r1
+ff000278:	d0020128 	andle	r0, r2, r8, lsr #2
+ff00027c:	d00100d0 	ldrdle	r0, [r1], -r0	; <UNPREDICTABLE>
+ff000280:	d0010100 	andle	r0, r1, r0, lsl #2
+ff000284:	d0010104 	andle	r0, r1, r4, lsl #2
+ff000288:	d0010000 	andle	r0, r1, r0
+ff00028c:	c8010000 	stmdagt	r1, {}	; <UNPREDICTABLE>
+ff000290:	00000c12 	andeq	r0, r0, r2, lsl ip
+ff000294:	00000c1e 	andeq	r0, r0, lr, lsl ip
+ff000298:	fff00000 			; <UNDEFINED> instruction: 0xfff00000	; IMB
+ff00029c:	fffe0000 			; <UNDEFINED> instruction: 0xfffe0000
+ff0002a0:	ffff0000 			; <UNDEFINED> instruction: 0xffff0000
+ff0002a4:	fffefffc 			; <UNDEFINED> instruction: 0xfffefffc
+ff0002a8:	ffff079b 			; <UNDEFINED> instruction: 0xffff079b
+ff0002ac:	ffff0218 			; <UNDEFINED> instruction: 0xffff0218
+ff0002b0:	e59f2200 	ldr	r2, [pc, #512]	; ff0004b8 <_binary_bootrom_bin_end+0xfffff8b8>
+ff0002b4:	ee111f10 	mrc	15, 0, r1, cr1, cr0, {0}
+ff0002b8:	e1c11002 	bic	r1, r1, r2
+ff0002bc:	ee011f10 	mcr	15, 0, r1, cr1, cr0, {0}
+ff0002c0:	ee3f1f11 	mrc	15, 1, r1, cr15, cr1, {0}
+ff0002c4:	e3c11501 	bic	r1, r1, #4194304	; 0x400000
+ff0002c8:	ee2f1f11 	mcr	15, 1, r1, cr15, cr1, {0}
+ff0002cc:	ee3f1ffa 	mrc	15, 1, r1, cr15, cr10, {7}
+ff0002d0:	e3c1140f 	bic	r1, r1, #251658240	; 0xf000000
+ff0002d4:	ee2f1ffa 	mcr	15, 1, r1, cr15, cr10, {7}
+ff0002d8:	e59f21dc 	ldr	r2, [pc, #476]	; ff0004bc <_binary_bootrom_bin_end+0xfffff8bc>
+ff0002dc:	e3a03010 	mov	r3, #16
+ff0002e0:	e5924000 	ldr	r4, [r2]
+ff0002e4:	e1844003 	orr	r4, r4, r3
+ff0002e8:	e5824000 	str	r4, [r2]
+ff0002ec:	e3a01000 	mov	r1, #0
+ff0002f0:	ee2f1f1b 	mcr	15, 1, r1, cr15, cr11, {0}
+ff0002f4:	ee071f16 	mcr	15, 0, r1, cr7, cr6, {0}
+ff0002f8:	ee071f15 	mcr	15, 0, r1, cr7, cr5, {0}
+ff0002fc:	e59f21bc 	ldr	r2, [pc, #444]	; ff0004c0 <_binary_bootrom_bin_end+0xfffff8c0>
+ff000300:	e5922000 	ldr	r2, [r2]
+ff000304:	e3a01902 	mov	r1, #32768	; 0x8000
+ff000308:	e0112002 	ands	r2, r1, r2
+ff00030c:	0a000003 	beq	ff000320 <_binary_bootrom_bin_start+0x320>
+ff000310:	e59f21ac 	ldr	r2, [pc, #428]	; ff0004c4 <_binary_bootrom_bin_end+0xfffff8c4>
+ff000314:	e5921000 	ldr	r1, [r2]
+ff000318:	e3811080 	orr	r1, r1, #128	; 0x80
+ff00031c:	e5821000 	str	r1, [r2]
+ff000320:	e1a0f000 	mov	pc, r0
+ff000324:	e92d0ff8 	push	{r3, r4, r5, r6, r7, r8, r9, sl, fp}
+ff000328:	e1a0b000 	mov	fp, r0
+ff00032c:	e3a00000 	mov	r0, #0
+ff000330:	e3520020 	cmp	r2, #32
+ff000334:	4a00000c 	bmi	ff00036c <_binary_bootrom_bin_start+0x36c>
+ff000338:	e8b107f8 	ldm	r1!, {r3, r4, r5, r6, r7, r8, r9, sl}
+ff00033c:	e0800003 	add	r0, r0, r3
+ff000340:	e0800004 	add	r0, r0, r4
+ff000344:	e0800005 	add	r0, r0, r5
+ff000348:	e0800006 	add	r0, r0, r6
+ff00034c:	e0800007 	add	r0, r0, r7
+ff000350:	e0800008 	add	r0, r0, r8
+ff000354:	e0800009 	add	r0, r0, r9
+ff000358:	e3520020 	cmp	r2, #32
+ff00035c:	1080000a 	addne	r0, r0, sl
+ff000360:	e8ab07f8 	stmia	fp!, {r3, r4, r5, r6, r7, r8, r9, sl}
+ff000364:	e2422020 	sub	r2, r2, #32
+ff000368:	eafffff0 	b	ff000330 <_binary_bootrom_bin_start+0x330>
+ff00036c:	e3520000 	cmp	r2, #0
+ff000370:	0a000007 	beq	ff000394 <_binary_bootrom_bin_start+0x394>
+ff000374:	e5913000 	ldr	r3, [r1]
+ff000378:	e3520004 	cmp	r2, #4
+ff00037c:	10800003 	addne	r0, r0, r3
+ff000380:	e58b3000 	str	r3, [fp]
+ff000384:	e2811004 	add	r1, r1, #4
+ff000388:	e28bb004 	add	fp, fp, #4
+ff00038c:	e2422004 	sub	r2, r2, #4
+ff000390:	eafffff5 	b	ff00036c <_binary_bootrom_bin_start+0x36c>
+ff000394:	e8bd0ff8 	pop	{r3, r4, r5, r6, r7, r8, r9, sl, fp}
+ff000398:	e12fff1e 	bx	lr
+ff00039c:	e92d1ff8 	push	{r3, r4, r5, r6, r7, r8, r9, sl, fp, ip}
+ff0003a0:	e1a0b000 	mov	fp, r0
+ff0003a4:	e3a00000 	mov	r0, #0
+ff0003a8:	e3520020 	cmp	r2, #32
+ff0003ac:	4a00000f 	bmi	ff0003f0 <_binary_bootrom_bin_start+0x3f0>
+ff0003b0:	e3a0c04b 	mov	ip, #75	; 0x4b
+ff0003b4:	e25cc001 	subs	ip, ip, #1
+ff0003b8:	1afffffd 	bne	ff0003b4 <_binary_bootrom_bin_start+0x3b4>
+ff0003bc:	e8b107f8 	ldm	r1!, {r3, r4, r5, r6, r7, r8, r9, sl}
+ff0003c0:	e0800003 	add	r0, r0, r3
+ff0003c4:	e0800004 	add	r0, r0, r4
+ff0003c8:	e0800005 	add	r0, r0, r5
+ff0003cc:	e0800006 	add	r0, r0, r6
+ff0003d0:	e0800007 	add	r0, r0, r7
+ff0003d4:	e0800008 	add	r0, r0, r8
+ff0003d8:	e0800009 	add	r0, r0, r9
+ff0003dc:	e3520020 	cmp	r2, #32
+ff0003e0:	1080000a 	addne	r0, r0, sl
+ff0003e4:	e8ab07f8 	stmia	fp!, {r3, r4, r5, r6, r7, r8, r9, sl}
+ff0003e8:	e2422020 	sub	r2, r2, #32
+ff0003ec:	eaffffed 	b	ff0003a8 <_binary_bootrom_bin_start+0x3a8>
+ff0003f0:	e3520000 	cmp	r2, #0
+ff0003f4:	0a00000a 	beq	ff000424 <_binary_bootrom_bin_start+0x424>
+ff0003f8:	e3a0c04b 	mov	ip, #75	; 0x4b
+ff0003fc:	e25cc001 	subs	ip, ip, #1
+ff000400:	1afffffd 	bne	ff0003fc <_binary_bootrom_bin_start+0x3fc>
+ff000404:	e5913000 	ldr	r3, [r1]
+ff000408:	e3520004 	cmp	r2, #4
+ff00040c:	10800003 	addne	r0, r0, r3
+ff000410:	e58b3000 	str	r3, [fp]
+ff000414:	e2811004 	add	r1, r1, #4
+ff000418:	e28bb004 	add	fp, fp, #4
+ff00041c:	e2422004 	sub	r2, r2, #4
+ff000420:	eafffff2 	b	ff0003f0 <_binary_bootrom_bin_start+0x3f0>
+ff000424:	e8bd1ff8 	pop	{r3, r4, r5, r6, r7, r8, r9, sl, fp, ip}
+ff000428:	e12fff1e 	bx	lr
+ff00042c:	e92d1ff8 	push	{r3, r4, r5, r6, r7, r8, r9, sl, fp, ip}
+ff000430:	e1a02001 	mov	r2, r1
+ff000434:	e1a01000 	mov	r1, r0
+ff000438:	e3a00000 	mov	r0, #0
+ff00043c:	e3520020 	cmp	r2, #32
+ff000440:	4a00000d 	bmi	ff00047c <_binary_bootrom_bin_start+0x47c>
+ff000444:	e3a0c04b 	mov	ip, #75	; 0x4b
+ff000448:	e25cc001 	subs	ip, ip, #1
+ff00044c:	1afffffd 	bne	ff000448 <_binary_bootrom_bin_start+0x448>
+ff000450:	e8b107f8 	ldm	r1!, {r3, r4, r5, r6, r7, r8, r9, sl}
+ff000454:	e0800003 	add	r0, r0, r3
+ff000458:	e0800004 	add	r0, r0, r4
+ff00045c:	e0800005 	add	r0, r0, r5
+ff000460:	e0800006 	add	r0, r0, r6
+ff000464:	e0800007 	add	r0, r0, r7
+ff000468:	e0800008 	add	r0, r0, r8
+ff00046c:	e0800009 	add	r0, r0, r9
+ff000470:	e080000a 	add	r0, r0, sl
+ff000474:	e2422020 	sub	r2, r2, #32
+ff000478:	eaffffef 	b	ff00043c <_binary_bootrom_bin_start+0x43c>
+ff00047c:	e3520000 	cmp	r2, #0
+ff000480:	0a000007 	beq	ff0004a4 <_binary_bootrom_bin_start+0x4a4>
+ff000484:	e3a0c04b 	mov	ip, #75	; 0x4b
+ff000488:	e25cc001 	subs	ip, ip, #1
+ff00048c:	1afffffd 	bne	ff000488 <_binary_bootrom_bin_start+0x488>
+ff000490:	e5913000 	ldr	r3, [r1]
+ff000494:	e0800003 	add	r0, r0, r3
+ff000498:	e2811004 	add	r1, r1, #4
+ff00049c:	e2422004 	sub	r2, r2, #4
+ff0004a0:	eafffff5 	b	ff00047c <_binary_bootrom_bin_start+0x47c>
+ff0004a4:	e3a0c04b 	mov	ip, #75	; 0x4b
+ff0004a8:	e25cc001 	subs	ip, ip, #1
+ff0004ac:	1afffffd 	bne	ff0004a8 <_binary_bootrom_bin_start+0x4a8>
+ff0004b0:	e8bd1ff8 	pop	{r3, r4, r5, r6, r7, r8, r9, sl, fp, ip}
+ff0004b4:	e12fff1e 	bx	lr
+ff0004b8:	00001005 	andeq	r1, r0, r5
+ff0004bc:	d0020128 	andle	r0, r2, r8, lsr #2
+ff0004c0:	d00100d0 	ldrdle	r0, [r1], -r0	; <UNPREDICTABLE>
+ff0004c4:	d0010100 	andle	r0, r1, r0, lsl #2
+ff0004c8:	b0ffb5f0 	ldrshtlt	fp, [pc], #80
+ff0004cc:	b0821c05 	addlt	r1, r2, r5, lsl #24
+ff0004d0:	241ba801 	ldrcs	sl, [fp], #-2049	; 0x801
+ff0004d4:	06e49000 	strbteq	r9, [r4], r0
+ff0004d8:	f0002090 			; <UNDEFINED> instruction: 0xf0002090
+ff0004dc:	484af8a1 	stmdami	sl, {r0, r5, r7, fp, ip, sp, lr, pc}^
+ff0004e0:	68012d01 	stmdavs	r1, {r0, r8, sl, fp, sp}
+ff0004e4:	4a49d103 	bmi	2748f8 <_binary_bootrom_bin_end+0x1273cf8>
+ff0004e8:	4a494011 	bmi	250534 <_binary_bootrom_bin_end+0x124f934>
+ff0004ec:	4a49e002 	bmi	2784fc <_binary_bootrom_bin_end+0x12778fc>
+ff0004f0:	04090c09 	streq	r0, [r9], #-3081	; 0xc09
+ff0004f4:	60011889 	andvs	r1, r1, r9, lsl #17
+ff0004f8:	f0002002 			; <UNDEFINED> instruction: 0xf0002002
+ff0004fc:	4842fb21 	stmdami	r2, {r0, r5, r8, r9, fp, ip, sp, lr, pc}^
+ff000500:	680030d0 	stmdavs	r0, {r4, r6, r7, ip, sp}
+ff000504:	26034d44 	strcs	r4, [r3], -r4, asr #26
+ff000508:	03c00236 	biceq	r0, r0, #1610612739	; 0x60000003
+ff00050c:	28001d2f 	stmdacs	r0, {r0, r1, r2, r3, r5, r8, sl, fp, ip}
+ff000510:	2091da06 	addscs	sp, r1, r6, lsl #20
+ff000514:	f884f000 			; <UNDEFINED> instruction: 0xf884f000
+ff000518:	43b06838 	movsmi	r6, #3670016	; 0x380000
+ff00051c:	e0074330 	and	r4, r7, r0, lsr r3
+ff000520:	f0002092 			; <UNDEFINED> instruction: 0xf0002092
+ff000524:	6838f87d 	ldmdavs	r8!, {r0, r2, r3, r4, r5, r6, fp, ip, sp, lr, pc}
+ff000528:	02492101 	subeq	r2, r9, #1073741824	; 0x40000000
+ff00052c:	430843b0 	movwmi	r4, #33712	; 0x83b0
+ff000530:	22206068 	eorcs	r6, r0, #104	; 0x68
+ff000534:	a8791c21 	ldmdage	r9!, {r0, r5, sl, fp, ip}^
+ff000538:	ef30f7ff 	svc	0x0030f7ff
+ff00053c:	a879215a 	ldmdage	r9!, {r1, r3, r4, r6, r8, sp}^
+ff000540:	fa68f000 	blx	a3c548 <_binary_bootrom_bin_end+0x1a3b948>
+ff000544:	1c281c05 	stcne	12, cr1, [r8], #-20	; 0xffffffec
+ff000548:	2093d157 	addscs	sp, r3, r7, asr r1
+ff00054c:	f868f000 			; <UNDEFINED> instruction: 0xf868f000
+ff000550:	7898ab80 	ldmvc	r8, {r7, r8, r9, fp, sp, pc}
+ff000554:	d0172800 	andsle	r2, r7, r0, lsl #16
+ff000558:	493022ff 	ldmdbmi	r0!, {r0, r1, r2, r3, r4, r5, r6, r7, r9, sp}
+ff00055c:	32e19800 	rsccc	r9, r1, #0
+ff000560:	ef1cf7ff 	svc	0x001cf7ff
+ff000564:	f0002094 			; <UNDEFINED> instruction: 0xf0002094
+ff000568:	9800f85b 	stmdals	r0, {r0, r1, r3, r4, r6, fp, ip, sp, lr, pc}
+ff00056c:	f9b3f000 			; <UNDEFINED> instruction: 0xf9b3f000
+ff000570:	1c281c05 	stcne	12, cr1, [r8], #-20	; 0xffffffec
+ff000574:	2095d141 	addscs	sp, r5, r1, asr #2
+ff000578:	f852f000 			; <UNDEFINED> instruction: 0xf852f000
+ff00057c:	f0009800 			; <UNDEFINED> instruction: 0xf0009800
+ff000580:	1c05f9c2 	stcne	9, cr15, [r5], {194}	; 0xc2
+ff000584:	d1381c28 	teqle	r8, r8, lsr #24
+ff000588:	1c43987d 	mcrrne	8, 7, r9, r3, cr13
+ff00058c:	2096d10a 	addscs	sp, r6, sl, lsl #2
+ff000590:	f846f000 			; <UNDEFINED> instruction: 0xf846f000
+ff000594:	a8791c21 	ldmdage	r9!, {r0, r5, sl, fp, ip}^
+ff000598:	f9f2f000 			; <UNDEFINED> instruction: 0xf9f2f000
+ff00059c:	1c281c05 	stcne	12, cr1, [r8], #-20	; 0xffffffec
+ff0005a0:	e024d12b 	eor	sp, r4, fp, lsr #2
+ff0005a4:	f0002097 			; <UNDEFINED> instruction: 0xf0002097
+ff0005a8:	987cf83b 	ldmdals	ip!, {r0, r1, r3, r4, r5, fp, ip, sp, lr, pc}^
+ff0005ac:	d00106c0 	andle	r0, r1, r0, asr #13
+ff0005b0:	e0222522 	eor	r2, r2, r2, lsr #10
+ff0005b4:	f0002098 			; <UNDEFINED> instruction: 0xf0002098
+ff0005b8:	987cf833 	ldmdals	ip!, {r0, r1, r4, r5, fp, ip, sp, lr, pc}^
+ff0005bc:	19019a7a 	stmdbne	r1, {r1, r3, r4, r5, r6, r9, fp, ip, pc}
+ff0005c0:	f7ff987d 			; <UNDEFINED> instruction: 0xf7ff987d
+ff0005c4:	997deeec 	ldmdbls	sp!, {r2, r3, r5, r6, r7, r9, sl, fp, sp, lr, pc}^
+ff0005c8:	18899a7a 	stmne	r9, {r1, r3, r4, r5, r6, r9, fp, ip, pc}
+ff0005cc:	6bc93940 	blvs	fe24ead4 <_binary_bootrom_bin_size+0xfe24ded4>
+ff0005d0:	d0014281 	andle	r4, r1, r1, lsl #5
+ff0005d4:	e0102513 	ands	r2, r0, r3, lsl r5
+ff0005d8:	f0002099 			; <UNDEFINED> instruction: 0xf0002099
+ff0005dc:	2201f821 	andcs	pc, r1, #2162688	; 0x210000
+ff0005e0:	a8792100 	ldmdage	r9!, {r8, sp}^
+ff0005e4:	f9b5f000 			; <UNDEFINED> instruction: 0xf9b5f000
+ff0005e8:	1c281c05 	stcne	12, cr1, [r8], #-20	; 0xffffffec
+ff0005ec:	209fd105 	addscs	sp, pc, r5, lsl #2
+ff0005f0:	f816f000 			; <UNDEFINED> instruction: 0xf816f000
+ff0005f4:	f7ff987e 			; <UNDEFINED> instruction: 0xf7ff987e
+ff0005f8:	2007ee5c 	andcs	lr, r7, ip, asr lr
+ff0005fc:	b07f0200 	rsbslt	r0, pc, r0, lsl #4
+ff000600:	b0024328 	andlt	r4, r2, r8, lsr #6
+ff000604:	0000bdf0 	strdeq	fp, [r0], -r0
+ff000608:	ffd10000 			; <UNDEFINED> instruction: 0xffd10000
+ff00060c:	0fff000f 	svceq	0x00ff000f
+ff000610:	20002220 	andcs	r2, r0, r0, lsr #4
+ff000614:	00002222 	andeq	r2, r0, r2, lsr #4
+ff000618:	ffd10600 			; <UNDEFINED> instruction: 0xffd10600
+ff00061c:	d8000020 	stmdale	r0, {r5}
+ff000620:	680949e9 	stmdavs	r9, {r0, r3, r5, r6, r7, r8, fp, lr}
+ff000624:	041222ff 	ldreq	r2, [r2], #-767	; 0x2ff
+ff000628:	d106400a 	tstle	r6, sl
+ff00062c:	0a090209 	beq	ff240e58 <_binary_bootrom_bin_end+0x240258>
+ff000630:	43080600 	movwmi	r0, #34304	; 0x8600
+ff000634:	391049e4 	ldmdbcc	r0, {r2, r5, r6, r7, r8, fp, lr}
+ff000638:	47706108 	ldrbmi	r6, [r0, -r8, lsl #2]!
+ff00063c:	b5104be2 	ldrlt	r4, [r0, #-3042]	; 0xbe2
+ff000640:	1c0a6819 	stcne	8, cr6, [sl], {25}
+ff000644:	24ff1c11 	ldrbtcs	r1, [pc], #3089	; ff00064c <_binary_bootrom_bin_end+0xfffffa4c>
+ff000648:	40210424 	eormi	r0, r1, r4, lsr #8
+ff00064c:	240143a2 	strcs	r4, [r1], #-930	; 0x3a2
+ff000650:	190c0424 	stmdbne	ip, {r2, r5, sl}
+ff000654:	4cdc4322 	ldclmi	3, cr4, [ip], {34}	; 0x22
+ff000658:	61223c10 	teqvs	r2, r0, lsl ip
+ff00065c:	0f120502 	svceq	0x00120502
+ff000660:	d1012900 	tstle	r1, r0, lsl #18
+ff000664:	d1032a09 	tstle	r3, r9, lsl #20
+ff000668:	d8062903 	stmdale	r6, {r0, r1, r8, fp, sp}
+ff00066c:	d1042a09 	tstle	r4, r9, lsl #20
+ff000670:	0b12681a 	bleq	ff49a6e0 <_binary_bootrom_bin_end+0x499ae0>
+ff000674:	43100312 	tstmi	r0, #1207959552	; 0x48000000
+ff000678:	20016120 	andcs	r6, r1, r0, lsr #2
+ff00067c:	42810500 	addmi	r0, r1, #0
+ff000680:	f002d106 			; <UNDEFINED> instruction: 0xf002d106
+ff000684:	2000f8d1 	ldrdcs	pc, [r0], -r1
+ff000688:	f00043c0 			; <UNDEFINED> instruction: 0xf00043c0
+ff00068c:	e002fa59 	and	pc, r2, r9, asr sl	; <UNPREDICTABLE>
+ff000690:	f7ff2000 			; <UNDEFINED> instruction: 0xf7ff2000
+ff000694:	2000edc2 	andcs	lr, r0, r2, asr #27
+ff000698:	b5f0bd10 	ldrblt	fp, [r0, #3344]!	; 0xd10
+ff00069c:	22002401 	andcs	r2, r0, #16777216	; 0x1000000
+ff0006a0:	21004eca 	smlabtcs	r0, sl, lr, r4
+ff0006a4:	5c73251f 	cfldr64pl	mvdx2, [r3], #-124	; 0xffffff84
+ff0006a8:	1aef3101 	bne	febccab4 <_binary_bootrom_bin_size+0xfebcbeb4>
+ff0006ac:	40bb1c23 	adcsmi	r1, fp, r3, lsr #24
+ff0006b0:	290e431a 	stmdbcs	lr, {r1, r3, r4, r8, r9, lr}
+ff0006b4:	2500d3f7 	strcs	sp, [r0, #-1015]	; 0x3f7
+ff0006b8:	23001c29 	movwcs	r1, #3113	; 0xc29
+ff0006bc:	07c9084c 	strbeq	r0, [r9, ip, asr #16]
+ff0006c0:	4054d000 	subsmi	sp, r4, r0
+ff0006c4:	33011c21 	movwcc	r1, #7201	; 0x1c21
+ff0006c8:	dbf72b08 	blle	fedcb2f0 <_binary_bootrom_bin_size+0xfedca6f0>
+ff0006cc:	350100ab 	strcc	r0, [r1, #-171]	; 0xab
+ff0006d0:	50c12dff 	strdpl	r2, [r1], #223	; 0xdf
+ff0006d4:	bdf0ddf0 	ldcllt	13, cr13, [r0, #960]!	; 0x3c0
+ff0006d8:	b0ffb5f0 	ldrshtlt	fp, [pc], #80
+ff0006dc:	1c07b0ff 	stcne	0, cr11, [r7], {255}	; 0xff
+ff0006e0:	1c0cb082 	stcne	0, cr11, [ip], {130}	; 0x82
+ff0006e4:	466e1c15 			; <UNDEFINED> instruction: 0x466e1c15
+ff0006e8:	f7ff4668 			; <UNDEFINED> instruction: 0xf7ff4668
+ff0006ec:	43f8ffd6 	mvnsmi	pc, #856	; 0x358
+ff0006f0:	6821e040 	stmdavs	r1!, {r6, sp, lr, pc}
+ff0006f4:	06094041 	streq	r4, [r9], -r1, asr #32
+ff0006f8:	58710d89 	ldmdapl	r1!, {r0, r3, r7, r8, sl, fp}^
+ff0006fc:	0a001d22 	beq	ff007b8c <_binary_bootrom_bin_end+0x6f8c>
+ff000700:	68114048 	ldmdavs	r1, {r3, r6, lr}
+ff000704:	06094041 	streq	r4, [r9], -r1, asr #32
+ff000708:	58710d89 	ldmdapl	r1!, {r0, r3, r7, r8, sl, fp}^
+ff00070c:	0a003204 	beq	ff00cf24 <_binary_bootrom_bin_end+0xc324>
+ff000710:	68114048 	ldmdavs	r1, {r3, r6, lr}
+ff000714:	06094041 	streq	r4, [r9], -r1, asr #32
+ff000718:	58710d89 	ldmdapl	r1!, {r0, r3, r7, r8, sl, fp}^
+ff00071c:	0a003204 	beq	ff00cf34 <_binary_bootrom_bin_end+0xc334>
+ff000720:	68114048 	ldmdavs	r1, {r3, r6, lr}
+ff000724:	06094041 	streq	r4, [r9], -r1, asr #32
+ff000728:	58710d89 	ldmdapl	r1!, {r0, r3, r7, r8, sl, fp}^
+ff00072c:	0a003204 	beq	ff00cf44 <_binary_bootrom_bin_end+0xc344>
+ff000730:	68114048 	ldmdavs	r1, {r3, r6, lr}
+ff000734:	06094041 	streq	r4, [r9], -r1, asr #32
+ff000738:	58710d89 	ldmdapl	r1!, {r0, r3, r7, r8, sl, fp}^
+ff00073c:	0a003204 	beq	ff00cf54 <_binary_bootrom_bin_end+0xc354>
+ff000740:	68114048 	ldmdavs	r1, {r3, r6, lr}
+ff000744:	06094041 	streq	r4, [r9], -r1, asr #32
+ff000748:	58710d89 	ldmdapl	r1!, {r0, r3, r7, r8, sl, fp}^
+ff00074c:	0a003204 	beq	ff00cf64 <_binary_bootrom_bin_end+0xc364>
+ff000750:	68114048 	ldmdavs	r1, {r3, r6, lr}
+ff000754:	06094041 	streq	r4, [r9], -r1, asr #32
+ff000758:	58710d89 	ldmdapl	r1!, {r0, r3, r7, r8, sl, fp}^
+ff00075c:	0a003204 	beq	ff00cf74 <_binary_bootrom_bin_end+0xc374>
+ff000760:	68114048 	ldmdavs	r1, {r3, r6, lr}
+ff000764:	06094041 	streq	r4, [r9], -r1, asr #32
+ff000768:	58710d89 	ldmdapl	r1!, {r0, r3, r7, r8, sl, fp}^
+ff00076c:	40480a00 	submi	r0, r8, r0, lsl #20
+ff000770:	3d081d14 	stccc	13, cr1, [r8, #-80]	; 0xffffffb0
+ff000774:	d2bc2d08 	adcsle	r2, ip, #512	; 0x200
+ff000778:	d0092d00 	andle	r2, r9, r0, lsl #26
+ff00077c:	40416821 	submi	r6, r1, r1, lsr #16
+ff000780:	0d890609 	stceq	6, cr0, [r9, #36]	; 0x24
+ff000784:	0a005871 	beq	ff016950 <_binary_bootrom_bin_end+0x15d50>
+ff000788:	34044048 	strcc	r4, [r4], #-72	; 0x48
+ff00078c:	d1f53d01 	mvnsle	r3, r1, lsl #26
+ff000790:	230143c0 	movwcs	r4, #5056	; 0x13c0
+ff000794:	449d029b 	ldrmi	r0, [sp], #667	; 0x29b
+ff000798:	b5f8bdf0 	ldrblt	fp, [r8, #3568]!	; 0xdf0
+ff00079c:	f0001c04 			; <UNDEFINED> instruction: 0xf0001c04
+ff0007a0:	2020f96d 	eorcs	pc, r0, sp, ror #18
+ff0007a4:	ff3cf7ff 			; <UNDEFINED> instruction: 0xff3cf7ff
+ff0007a8:	d0042c00 	andle	r2, r4, r0, lsl #24
+ff0007ac:	0200200b 	andeq	r2, r0, #11
+ff0007b0:	f7ff4320 			; <UNDEFINED> instruction: 0xf7ff4320
+ff0007b4:	2021ff43 	eorcs	pc, r1, r3, asr #30
+ff0007b8:	ff32f7ff 			; <UNDEFINED> instruction: 0xff32f7ff
+ff0007bc:	68284d82 	stmdavs	r8!, {r1, r7, r8, sl, fp, lr}
+ff0007c0:	d51e0400 	ldrle	r0, [lr, #-1024]	; 0x400
+ff0007c4:	36304e80 	ldrtcc	r4, [r0], -r0, lsl #29
+ff0007c8:	27806830 			; <UNDEFINED> instruction: 0x27806830
+ff0007cc:	60304338 	eorsvs	r4, r0, r8, lsr r3
+ff0007d0:	6bc4487f 	blvs	fe1129d4 <_binary_bootrom_bin_size+0xfe111dd4>
+ff0007d4:	49804a7f 	stmibmi	r0, {r0, r1, r2, r3, r4, r5, r6, r9, fp, lr}
+ff0007d8:	f7ff2000 			; <UNDEFINED> instruction: 0xf7ff2000
+ff0007dc:	42a0ff7d 	adcmi	pc, r0, #500	; 0x1f4
+ff0007e0:	6828d00c 	stmdavs	r8!, {r2, r3, ip, lr, pc}
+ff0007e4:	0b00497b 	bleq	ff012dd8 <_binary_bootrom_bin_end+0x121d8>
+ff0007e8:	31320300 	teqcc	r2, r0, lsl #6
+ff0007ec:	49764308 	ldmdbmi	r6!, {r3, r8, r9, lr}^
+ff0007f0:	61083910 	tstvs	r8, r0, lsl r9
+ff0007f4:	f0001588 			; <UNDEFINED> instruction: 0xf0001588
+ff0007f8:	e002f9a3 	and	pc, r2, r3, lsr #19
+ff0007fc:	43b86830 			; <UNDEFINED> instruction: 0x43b86830
+ff000800:	20226030 	eorcs	r6, r2, r0, lsr r0
+ff000804:	ff0cf7ff 			; <UNDEFINED> instruction: 0xff0cf7ff
+ff000808:	3854486f 	ldmdacc	r4, {r0, r1, r2, r3, r5, r6, fp, lr}^
+ff00080c:	21186800 	tstcs	r8, r0, lsl #16
+ff000810:	21084388 	smlabbcs	r8, r8, r3, r4
+ff000814:	496c4308 	stmdbmi	ip!, {r3, r8, r9, lr}^
+ff000818:	63c83990 	bicvs	r3, r8, #2359296	; 0x240000
+ff00081c:	f7ff2030 			; <UNDEFINED> instruction: 0xf7ff2030
+ff000820:	4869feff 	stmdami	r9!, {r0, r1, r2, r3, r4, r5, r6, r7, r9, sl, fp, ip, sp, lr, pc}^
+ff000824:	6800389c 	stmdavs	r0, {r2, r3, r4, r7, fp, ip, sp}
+ff000828:	49674a6a 	stmdbmi	r7!, {r1, r3, r5, r6, r9, fp, lr}^
+ff00082c:	24012305 	strcs	r2, [r1], #-773	; 0x305
+ff000830:	031b0364 	tsteq	fp, #-1879048191	; 0x90000001
+ff000834:	321e0780 	andscc	r0, lr, #33554432	; 0x2000000
+ff000838:	280039a0 	stmdacs	r0, {r5, r7, r8, fp, ip, sp}
+ff00083c:	6808d112 	stmdavs	r8, {r1, r4, r8, ip, lr, pc}
+ff000840:	68092502 	stmdavs	r9, {r1, r8, sl, sp}
+ff000844:	03404028 	movteq	r4, #40	; 0x28
+ff000848:	032d2503 	teqeq	sp, #12582912	; 0xc00000
+ff00084c:	43084029 	movwmi	r4, #32809	; 0x8029
+ff000850:	42881061 	addmi	r1, r8, #97	; 0x61
+ff000854:	42a0d004 	adcmi	sp, r0, #4
+ff000858:	4298d018 	addsmi	sp, r8, #24
+ff00085c:	e01cd123 	ands	sp, ip, r3, lsr #2
+ff000860:	e0172000 	ands	r2, r7, r0
+ff000864:	20076809 	andcs	r6, r7, r9, lsl #16
+ff000868:	40010300 	andmi	r0, r1, r0, lsl #6
+ff00086c:	d0144299 	mulsle	r4, r9, r2
+ff000870:	42a1dc06 	adcmi	sp, r1, #1536	; 0x600
+ff000874:	2001d00d 	andcs	sp, r1, sp
+ff000878:	42810380 	addmi	r0, r1, #2
+ff00087c:	e012d0f0 	ldrsh	sp, [r2], -r0
+ff000880:	035b2303 	cmpeq	fp, #201326592	; 0xc000000
+ff000884:	d00b4299 	mulle	fp, r9, r2
+ff000888:	d10c4281 	smlabble	ip, r1, r2, r4
+ff00088c:	ffcaf000 			; <UNDEFINED> instruction: 0xffcaf000
+ff000890:	2001e00a 	andcs	lr, r1, sl
+ff000894:	fe18f7ff 	mrc2	7, 0, pc, cr8, cr15, {7}
+ff000898:	f000e006 			; <UNDEFINED> instruction: 0xf000e006
+ff00089c:	e003fe7d 	and	pc, r3, sp, ror lr	; <UNPREDICTABLE>
+ff0008a0:	f9b2f001 			; <UNDEFINED> instruction: 0xf9b2f001
+ff0008a4:	1c10e000 	ldcne	0, cr14, [r0], {0}
+ff0008a8:	d0010601 	andle	r0, r1, r1, lsl #12
+ff0008ac:	fec6f7ff 	mcr2	7, 6, pc, cr6, cr15, {7}	; <UNPREDICTABLE>
+ff0008b0:	f7ff203f 			; <UNDEFINED> instruction: 0xf7ff203f
+ff0008b4:	f001feb5 			; <UNDEFINED> instruction: 0xf001feb5
+ff0008b8:	2000ffb7 			; <UNDEFINED> instruction: 0x2000ffb7
+ff0008bc:	f00043c0 			; <UNDEFINED> instruction: 0xf00043c0
+ff0008c0:	bdf8f93f 	ldcllt	9, cr15, [r8, #252]!	; 0xfc
+ff0008c4:	189a7803 	ldmne	sl, {r0, r1, fp, ip, sp, lr}
+ff0008c8:	0e120612 	mrceq	6, 0, r0, cr2, cr2, {0}
+ff0008cc:	39013001 	stmdbcc	r1, {r0, ip, sp}
+ff0008d0:	1c10d1f8 	ldfned	f5, [r0], {248}	; 0xf8
+ff0008d4:	b5304770 	ldrlt	r4, [r0, #-1904]!	; 0x770
+ff0008d8:	1c052400 	cfstrsne	mvf2, [r5], {0}
+ff0008dc:	f7ff2050 			; <UNDEFINED> instruction: 0xf7ff2050
+ff0008e0:	21fffe9f 			; <UNDEFINED> instruction: 0x21fffe9f
+ff0008e4:	220031e0 	andcs	r3, r0, #56	; 0x38
+ff0008e8:	f7ff1c28 			; <UNDEFINED> instruction: 0xf7ff1c28
+ff0008ec:	35ffffeb 	ldrbcc	pc, [pc, #4075]!	; ff0018df <_binary_bootrom_bin_end+0xcdf>	; <UNPREDICTABLE>
+ff0008f0:	7fe935c1 	svcvc	0x00e935c1
+ff0008f4:	d0014281 	andle	r4, r1, r1, lsl #5
+ff0008f8:	e0022412 	and	r2, r2, r2, lsl r4
+ff0008fc:	f7ff2051 			; <UNDEFINED> instruction: 0xf7ff2051
+ff000900:	1c20fe8f 	stcne	14, cr15, [r0], #-572	; 0xfffffdc4
+ff000904:	4a30bd30 	bmi	ffc2fdcc <_binary_bootrom_bin_end+0xc2f1cc>
+ff000908:	68122100 	ldmdavs	r2, {r8, sp}
+ff00090c:	d41304d3 	ldrle	r0, [r3], #-1235	; 0x4d3
+ff000910:	031b2301 	tsteq	fp, #67108864	; 0x4000000
+ff000914:	4b2c431a 	blmi	ffb11584 <_binary_bootrom_bin_end+0xb10984>
+ff000918:	611a3b10 	tstvs	sl, r0, lsl fp
+ff00091c:	38206802 	stmdacc	r0!, {r1, fp, sp, lr}
+ff000920:	e0031810 	and	r1, r3, r0, lsl r8
+ff000924:	685b181b 	ldmdavs	fp, {r0, r1, r3, r4, fp, ip}^
+ff000928:	31026013 	tstcc	r2, r3, lsl r0
+ff00092c:	d0032800 	andle	r2, r3, r0, lsl #16
+ff000930:	58c2008b 	stmiapl	r2, {r0, r1, r3, r7}^
+ff000934:	d1f52a00 	mvnsle	r2, r0, lsl #20
+ff000938:	20014928 	andcs	r4, r1, r8, lsr #18
+ff00093c:	4002680a 	andmi	r6, r2, sl, lsl #16
+ff000940:	2000d1fc 	strdcs	sp, [r0], -ip
+ff000944:	c8084770 	stmdagt	r8, {r4, r5, r6, r8, r9, sl, lr}
+ff000948:	3904189a 	stmdbcc	r4, {r1, r3, r4, r7, fp, ip}
+ff00094c:	1c10d1fb 	ldfned	f5, [r0], {251}	; 0xfb
+ff000950:	b5704770 	ldrblt	r4, [r0, #-1904]!	; 0x770
+ff000954:	26001c04 	strcs	r1, [r0], -r4, lsl #24
+ff000958:	d0012a00 	andle	r2, r1, r0, lsl #20
+ff00095c:	e0006920 	and	r6, r0, r0, lsr #18
+ff000960:	184568e0 	stmdane	r5, {r5, r6, r7, fp, sp, lr}^
+ff000964:	22006861 	andcs	r6, r0, #6356992	; 0x610000
+ff000968:	1c283904 	stcne	9, cr3, [r8], #-16
+ff00096c:	ffebf7ff 			; <UNDEFINED> instruction: 0xffebf7ff
+ff000970:	3d046861 	stccc	8, cr6, [r4, #-388]	; 0xfffffe7c
+ff000974:	42815949 	addmi	r5, r1, #1196032	; 0x124000
+ff000978:	2613d000 	ldrcs	sp, [r3], -r0
+ff00097c:	bd701c30 	ldcllt	12, cr1, [r0, #-192]!	; 0xffffff40
+ff000980:	1c04b570 	cfstr32ne	mvfx11, [r4], {112}	; 0x70
+ff000984:	68411c0d 	stmdavs	r1, {r0, r2, r3, sl, fp, ip}^
+ff000988:	390468c0 	stmdbcc	r4, {r6, r7, fp, sp, lr}
+ff00098c:	f7ff1940 			; <UNDEFINED> instruction: 0xf7ff1940
+ff000990:	68e1ed4e 	stmiavs	r1!, {r1, r2, r3, r6, r8, sl, fp, sp, lr, pc}^
+ff000994:	3d046862 	stccc	8, cr6, [r4, #-392]	; 0xfffffe78
+ff000998:	59491889 	stmdbpl	r9, {r0, r3, r7, fp, ip}^
+ff00099c:	d0014281 	andle	r4, r1, r1, lsl #5
+ff0009a0:	bd702013 	ldcllt	0, cr2, [r0, #-76]!	; 0xffffffb4
+ff0009a4:	bd702000 	ldcllt	0, cr2, [r0]
+ff0009a8:	38a04807 	stmiacc	r0!, {r0, r1, r2, fp, lr}
+ff0009ac:	30046801 	andcc	r6, r4, r1, lsl #16
+ff0009b0:	07826800 	streq	r6, [r2, r0, lsl #16]
+ff0009b4:	d103480a 	tstle	r3, sl, lsl #16
+ff0009b8:	d40003c9 	strle	r0, [r0], #-969	; 0x3c9
+ff0009bc:	47704809 	ldrbmi	r4, [r0, -r9, lsl #16]!
+ff0009c0:	d4fc0289 	ldrbtle	r0, [ip], #649	; 0x289
+ff0009c4:	47704808 	ldrbmi	r4, [r0, -r8, lsl #16]!
+ff0009c8:	ffd100d0 			; <UNDEFINED> instruction: 0xffd100d0
+ff0009cc:	ffff2c8c 			; <UNDEFINED> instruction: 0xffff2c8c
+ff0009d0:	ffff2fc0 			; <UNDEFINED> instruction: 0xffff2fc0
+ff0009d4:	00000bff 	strdeq	r0, [r0], -pc	; <UNPREDICTABLE>
+ff0009d8:	ffff0000 			; <UNDEFINED> instruction: 0xffff0000
+ff0009dc:	ffd01480 			; <UNDEFINED> instruction: 0xffd01480
+ff0009e0:	09ef21ab 	stmibeq	pc!, {r0, r1, r3, r5, r7, r8, sp}^	; <UNPREDICTABLE>
+ff0009e4:	07f28155 	ubfxeq	r8, r5, #2, #19
+ff0009e8:	0bebc200 	bleq	feaf11f0 <_binary_bootrom_bin_size+0xfeaf05f0>
+ff0009ec:	1c04b510 	cfstr32ne	mvfx11, [r4], {16}
+ff0009f0:	ffdaf7ff 			; <UNDEFINED> instruction: 0xffdaf7ff
+ff0009f4:	f002491f 			; <UNDEFINED> instruction: 0xf002491f
+ff0009f8:	4344e93c 	movtmi	lr, #18748	; 0x493c
+ff0009fc:	6144481e 	cmpvs	r4, lr, lsl r8
+ff000a00:	22016801 	andcs	r6, r1, #65536	; 0x10000
+ff000a04:	60014311 	andvs	r4, r1, r1, lsl r3
+ff000a08:	3014481b 	andscc	r4, r4, fp, lsl r8
+ff000a0c:	29006801 	stmdbcs	r0, {r0, fp, sp, lr}
+ff000a10:	bd10d1fc 	ldfltd	f5, [r0, #-1008]	; 0xfffffc10
+ff000a14:	2400b570 	strcs	fp, [r0], #-1392	; 0x570
+ff000a18:	1c0e1c05 	stcne	12, cr1, [lr], {5}
+ff000a1c:	211f2200 	tstcs	pc, r0, lsl #4
+ff000a20:	ff50f7ff 			; <UNDEFINED> instruction: 0xff50f7ff
+ff000a24:	42817fe9 	addmi	r7, r1, #932	; 0x3a4
+ff000a28:	2412d001 	ldrcs	sp, [r2], #-1
+ff000a2c:	7828e01f 	stmdavc	r8!, {r0, r1, r2, r3, r4, sp, lr, pc}
+ff000a30:	d00142b0 			; <UNDEFINED> instruction: 0xd00142b0
+ff000a34:	e01a2411 	ands	r2, sl, r1, lsl r4
+ff000a38:	07896869 	streq	r6, [r9, r9, ror #16]
+ff000a3c:	2421d001 	strtcs	sp, [r1], #-1
+ff000a40:	6929e015 	stmdbvs	r9!, {r0, r2, r4, sp, lr, pc}
+ff000a44:	d003078a 	andle	r0, r3, sl, lsl #15
+ff000a48:	d0011c4b 	andle	r1, r1, fp, asr #24
+ff000a4c:	e00e2423 	and	r2, lr, r3, lsr #8
+ff000a50:	078968e9 	streq	r6, [r9, r9, ror #17]
+ff000a54:	2878d003 	ldmdacs	r8!, {r0, r1, ip, lr, pc}^
+ff000a58:	2422d001 	strtcs	sp, [r2], #-1
+ff000a5c:	8b68e007 	blhi	a38a80 <_binary_bootrom_bin_end+0x1a37e80>
+ff000a60:	d0042800 	andle	r2, r4, r0, lsl #16
+ff000a64:	00db237d 	sbcseq	r2, fp, sp, ror r3
+ff000a68:	f7ff4358 			; <UNDEFINED> instruction: 0xf7ff4358
+ff000a6c:	1c20ffbf 	stcne	15, cr15, [r0], #-764	; 0xfffffd04
+ff000a70:	0000bd70 	andeq	fp, r0, r0, ror sp
+ff000a74:	000f4240 	andeq	r4, pc, r0, asr #4
+ff000a78:	ffd20300 			; <UNDEFINED> instruction: 0xffd20300
+ff000a7c:	4c78b510 	cfldr64mi	mvdx11, [r8], #-64	; 0xffffffc0
+ff000a80:	ff92f7ff 			; <UNDEFINED> instruction: 0xff92f7ff
+ff000a84:	42884977 	addmi	r4, r8, #1949696	; 0x1dc000
+ff000a88:	4977d007 	ldmdbmi	r7!, {r0, r1, r2, ip, lr, pc}^
+ff000a8c:	d0064288 	andle	r4, r6, r8, lsl #5
+ff000a90:	42884976 	addmi	r4, r8, #1933312	; 0x1d8000
+ff000a94:	205ad105 	subscs	sp, sl, r5, lsl #2
+ff000a98:	2048e004 	subcs	lr, r8, r4
+ff000a9c:	2051e002 	subscs	lr, r1, r2
+ff000aa0:	206ce000 	rsbcs	lr, ip, r0
+ff000aa4:	71212100 	teqvc	r1, r0, lsl #2
+ff000aa8:	73212180 	teqvc	r1, #32
+ff000aac:	0a007020 	beq	ff01cb34 <_binary_bootrom_bin_end+0x1bf34>
+ff000ab0:	20037120 	andcs	r7, r3, r0, lsr #2
+ff000ab4:	20077320 	andcs	r7, r7, r0, lsr #6
+ff000ab8:	bd107220 	lfmlt	f7, 4, [r0, #-128]	; 0xffffff80
+ff000abc:	7d0a4968 	stcvc	9, cr4, [sl, #-416]	; 0xfffffe60
+ff000ac0:	d5fc0692 	ldrble	r0, [ip, #1682]!	; 0x692
+ff000ac4:	47707008 	ldrbmi	r7, [r0, -r8]!
+ff000ac8:	b5001c03 	strlt	r1, [r0, #-3075]	; 0xc03
+ff000acc:	f7ffe008 			; <UNDEFINED> instruction: 0xf7ffe008
+ff000ad0:	7818fff5 	ldmdavc	r8, {r0, r2, r4, r5, r6, r7, r8, r9, sl, fp, ip, sp, lr, pc}
+ff000ad4:	d102280a 	tstle	r2, sl, lsl #16
+ff000ad8:	f7ff200d 			; <UNDEFINED> instruction: 0xf7ff200d
+ff000adc:	3301ffef 	movwcc	pc, #8175	; 0x1fef	; <UNPREDICTABLE>
+ff000ae0:	28007818 	stmdacs	r0, {r3, r4, fp, ip, sp, lr}
+ff000ae4:	bd00d1f3 	stfltd	f5, [r0, #-972]	; 0xfffffc34
+ff000ae8:	2400b57e 	strcs	fp, [r0], #-1406	; 0x57e
+ff000aec:	466d1c0a 	strbtmi	r1, [sp], -sl, lsl #24
+ff000af0:	2810e013 	ldmdacs	r0, {r0, r1, r4, sp, lr, pc}
+ff000af4:	0703d303 	streq	sp, [r3, -r3, lsl #6]
+ff000af8:	09000f1b 	stmdbeq	r0, {r0, r1, r3, r4, r8, r9, sl, fp}
+ff000afc:	1c03e001 	stcne	0, cr14, [r3], {1}
+ff000b00:	2b092401 	blcs	ff249b0c <_binary_bootrom_bin_end+0x248f0c>
+ff000b04:	3330d801 	teqcc	r0, #65536	; 0x10000
+ff000b08:	3337e000 	teqcc	r7, #0
+ff000b0c:	3e2018ae 	cdpcc	8, 2, cr1, cr0, cr14, {5}
+ff000b10:	77f32c00 	ldrbvc	r2, [r3, r0, lsl #24]!
+ff000b14:	2000d000 	andcs	sp, r0, r0
+ff000b18:	2a003a01 	bcs	ff00f324 <_binary_bootrom_bin_end+0xe724>
+ff000b1c:	2000d1e9 	andcs	sp, r0, r9, ror #3
+ff000b20:	46685468 	strbtmi	r5, [r8], -r8, ror #8
+ff000b24:	ffd0f7ff 			; <UNDEFINED> instruction: 0xffd0f7ff
+ff000b28:	484dbd7e 	stmdami	sp, {r1, r2, r3, r4, r5, r6, r8, sl, fp, ip, sp, pc}^
+ff000b2c:	07c97d01 	strbeq	r7, [r9, r1, lsl #26]
+ff000b30:	7800d0fc 	stmdavc	r0, {r2, r3, r4, r5, r6, r7, ip, lr, pc}
+ff000b34:	484a4770 	stmdami	sl, {r4, r5, r6, r8, r9, sl, lr}^
+ff000b38:	07c07d00 	strbeq	r7, [r0, r0, lsl #26]
+ff000b3c:	47700fc0 	ldrbmi	r0, [r0, -r0, asr #31]!
+ff000b40:	b08eb5f1 	strdlt	fp, [lr], r1
+ff000b44:	2600484a 	strcs	r4, [r0], -sl, asr #16
+ff000b48:	68426801 	stmdavs	r2, {r0, fp, sp, lr}^
+ff000b4c:	910b920c 	tstls	fp, ip, lsl #4
+ff000b50:	68c26881 	stmiavs	r2, {r0, r7, fp, sp, lr}^
+ff000b54:	920a9109 	andls	r9, sl, #1073741826	; 0x40000002
+ff000b58:	69426901 	stmdbvs	r2, {r0, r8, fp, sp, lr}^
+ff000b5c:	91079208 	tstls	r7, r8, lsl #4
+ff000b60:	69c26981 	stmibvs	r2, {r0, r7, r8, fp, sp, lr}^
+ff000b64:	92069105 	andls	r9, r6, #1073741825	; 0x40000001
+ff000b68:	6a006a41 	bvs	ff01b474 <_binary_bootrom_bin_end+0x1a874>
+ff000b6c:	a0419003 	subge	r9, r1, r3
+ff000b70:	c8039104 	stmdagt	r3, {r2, r8, ip, pc}
+ff000b74:	91019000 	mrsls	r9, (UNDEF: 1)
+ff000b78:	a80b00b4 	stmdage	fp, {r2, r4, r5, r7}
+ff000b7c:	493f5900 	ldmdbmi	pc!, {r8, fp, ip, lr}	; <UNPREDICTABLE>
+ff000b80:	68014308 	stmdavs	r1, {r3, r8, r9, lr}
+ff000b84:	a9099102 	stmdbge	r9, {r1, r8, ip, pc}
+ff000b88:	9902590a 	stmdbls	r2, {r1, r3, r8, fp, ip, lr}
+ff000b8c:	aa074391 	bge	ff1d19d8 <_binary_bootrom_bin_end+0x1d0dd8>
+ff000b90:	43115912 	tstmi	r1, #294912	; 0x48000
+ff000b94:	20006001 	andcs	r6, r0, r1
+ff000b98:	27004b39 	smladxcs	r0, r9, fp, r4
+ff000b9c:	22002500 	andcs	r2, r0, #0
+ff000ba0:	f7ff4684 			; <UNDEFINED> instruction: 0xf7ff4684
+ff000ba4:	2801ffc8 	stmdacs	r1, {r3, r6, r7, r8, r9, sl, fp, ip, sp, lr, pc}
+ff000ba8:	f7ffd118 			; <UNDEFINED> instruction: 0xf7ffd118
+ff000bac:	2f00ffbe 	svccs	0x0000ffbe
+ff000bb0:	4669d009 	strbtmi	sp, [r9], -r9
+ff000bb4:	42815c89 	addmi	r5, r1, #35072	; 0x8900
+ff000bb8:	2700d001 	strcs	sp, [r0, -r1]
+ff000bbc:	3201e00b 	andcc	lr, r1, #11
+ff000bc0:	0e120612 	mrceq	6, 0, r0, cr2, cr2, {0}
+ff000bc4:	28dde007 	ldmcs	sp, {r0, r1, r2, sp, lr, pc}^
+ff000bc8:	28bbd001 	ldmcs	fp!, {r0, ip, lr, pc}
+ff000bcc:	2701d103 	strcs	sp, [r1, -r3, lsl #2]
+ff000bd0:	1c052200 	sfmne	f2, 4, [r5], {0}
+ff000bd4:	2a07e00a 	bcs	ff1f8c04 <_binary_bootrom_bin_end+0x1f8004>
+ff000bd8:	e007d00b 	and	sp, r7, fp
+ff000bdc:	d1042b00 	tstle	r4, r0, lsl #22
+ff000be0:	30014660 	andcc	r4, r1, r0, ror #12
+ff000be4:	46844b26 	strmi	r4, [r4], r6, lsr #22
+ff000be8:	3b01e000 	blcc	ff078bf0 <_binary_bootrom_bin_end+0x77ff0>
+ff000bec:	458c990e 	strmi	r9, [ip, #2318]	; 0x90e
+ff000bf0:	2f00d3d7 	svccs	0x0000d3d7
+ff000bf4:	2a07d026 	bcs	ff1f4c94 <_binary_bootrom_bin_end+0x1f4094>
+ff000bf8:	a805d124 	stmdage	r5, {r2, r5, r8, ip, lr, pc}
+ff000bfc:	5909a909 	stmdbpl	r9, {r0, r3, r8, fp, sp, pc}
