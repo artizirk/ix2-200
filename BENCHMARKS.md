@@ -1297,15 +1297,27 @@ ix2-200, then implemented and verified five ARMv5TE / AEAD optimizations across
 |---|---:|---:|---:|
 | `#30` (`wgopt` + `AF_PACKET` fix, pre-explicit-rot) | ~136 Mbit/s | ~106 Mbit/s | ~109 Mbit/s |
 | `#31` (+ ChaCha20 explicit rotates) | 152 / 150 Mbit/s | 125 Mbit/s (0 retr) | 129–130 Mbit/s |
-| **`#33` (+ Poly1305, BLAKE2s, ChaCha tail, AEAD fast path)** | **155 / 153 Mbit/s** | **128 Mbit/s (0 retr)** | **132–133 Mbit/s** |
+| `#33` (+ Poly1305, BLAKE2s, ChaCha tail, AEAD fast path) | 155 / 153 Mbit/s | 128 Mbit/s (0 retr) | 132–133 Mbit/s |
+| **`#35` default (`+ POLY1305_RSIZE=1 + aligned memneq_16 + csum pld`)** | **156 / 153 Mbit/s** | **129 Mbit/s (0 retr)** | **133–134 Mbit/s** |
+| **`#35` tuned (`eth1 gro off` + `tcp_timestamps=0`)** | **163 / 162 Mbit/s** (peaks 166) | **136 Mbit/s (0 retr)** | **135–136 Mbit/s** |
 
-`perf` on `#33` (99 Hz `cpu-clock`, 0 lost samples):
-- **RX (90.8% CPU):** `chacha_doarm` 43.8%, `poly1305_blocks_arm` 12.4%, `memcpy` 8.6%,
-  `wg_packet_rx_poll` 2.0%, `inet_gro_receive` 1.5%, `memset` 1.5%, `decrypt_packet` 1.1%.
-- **TX (91.2% CPU):** `chacha_doarm` 38.6%, `poly1305_blocks_arm` 8.3%,
-  `csum_partial_copy_nocheck` 7.6%, `arm_copy_from_user` 5.6%, `feroceon_l2_clean_range` 2.0%,
-  `memset` 1.9%; `poly1305_update`/`init`/`emit` and `__chacha20poly1305_decrypt` all dropped
-  below 0.4%.
+Follow-up commits (`35a2e7992996..a720af760603`, `#35`, `uImage.7.4-wgopt3`):
+- Restricting `CRYPTO_LIB_POLY1305_RSIZE=9` to `ARM && KERNEL_MODE_NEON` shrank
+  `poly1305_desc_ctx` by 168 B on ARMv5, cutting TX `memset` **1.91% → 1.01%** in `perf`
+  and boosting 32/64 B `poly1305` **+5.4–5.8%** (1420 B `209.79 MB/s`).
+- Aligned 4-word `__crypto_memneq_16()` shaved ~75–80 ns/decrypt (`chacha20poly1305_dec`
+  64 B **+4.3%**, 1420 B **41.28 MB/s**) and dropped `__crypto_memneq` below 0.4% on RX.
+- Tested & ruled out: disabling `wg0` TX offloads (`tx/sg/gso off`: 132 → 123 Mbit/s) and
+  `skb_gso_segment(NETIF_F_SG)` + out-of-place TX encrypt (`#34`: 128 → 124 Mbit/s due to
+  Feroceon no-write-allocate L1D causing `poly1305_blocks_arm` L1D misses, 8.3% → 11.2%).
+
+`perf` on `#35` default (99 Hz `cpu-clock`, 0 lost samples, `/tmp/opencode/wg_prof_wgopt3/`):
+- **RX (90.7% CPU):** `chacha_doarm` 43.2%, `poly1305_blocks_arm` 11.8%, `memcpy` 9.1%,
+  `memset` 1.8%, `decrypt_packet` 1.6%, `inet_gro_receive` 1.6%, `wg_packet_rx_poll` 1.4%.
+- **TX (91.2% CPU):** `chacha_doarm` 42.9%, `poly1305_blocks_arm` 8.4%,
+  `arm_copy_from_user` 7.0%, `csum_partial_copy_nocheck` 6.5%, `feroceon_l2_clean_range` 1.9%,
+  `memset` 1.0%; `poly1305_update`/`init`/`emit`, `__crypto_memneq`, and
+  `__chacha20poly1305_decrypt` all dropped below 0.4%.
 
 ### Applied configuration changes
 
