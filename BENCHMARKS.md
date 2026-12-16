@@ -1,0 +1,1330 @@
+# ix2-200 benchmark results
+
+Date: 2026-12-15
+
+Target: Iomega StorCenter ix2-200 (Marvell Kirkwood 88F6281, single
+Feroceon 88FR131 core at 1 GHz, ARMv5TE, 256 MB RAM, 256 KB L2, 32 MB
+NAND, two SATA II ports, one GbE port, USB 2.0).
+
+Storage: Patriot Burst 240 GB SSD (`PBU240GS25SSDR`, firmware SBFM61.3,
+Phison S11 controller), connected to the ix2-200 SATA controller
+negotiated at 3.0 Gbit/s.
+
+Software: Buildroot 2026.02.3 custom debug image, Linux 6.18.33
+(`#4`/`#7` after fixes), musl libc, custom U-Boot 2027.01-rc4.
+Network tests used eth1 (`ethernet-controller@76000`) at 1000 Mb/s full
+duplex connected to host bridge `192.168.122.11/24`. Profiling used
+`perf record -e cpu-clock -a -F 99` (no hardware PMU on this CPU).
+
+---
+
+## 1. Network / Ethernet
+
+Raw iperf3 TCP over GbE (board IP 192.168.122.101, host 192.168.122.11).
+Test durations were 6 s for stress comparisons, 10 s for initial runs.
+
+### Before and after disabling HIGHMEM
+
+| Test | HIGHMEM enabled | HIGHMEM disabled |
+|---|---:|---:|
+| TCP TX board -> host | 551 Mbit/s | **942 Mbit/s** |
+| TCP RX host -> board (`-R`) | 324 Mbit/s | **620 Mbit/s** |
+| TCP TX `-P 4` | 492 Mbit/s | **910 Mbit/s** |
+| TCP RX `-P 4` | 316 Mbit/s | **605 Mbit/s** |
+| TCP RX retransmits (6 s single) | 74 | 0 |
+| UDP RX 1 Gbit/s offered | 0.73 Mbit/s, 99.9% loss | **70.4 Mbit/s, 93% loss** |
+| UDP TX 1 Gbit/s offered | 180 Mbit/s, 0% loss | 209 Mbit/s, 0% loss |
+
+CPU (mpstat) per direction:
+
+- HIGHMEM on, TCP TX: 79% sys + 20% softirq, ~0% idle (100% busy)
+- HIGHMEM on, TCP RX: 28% sys + 72% softirq, ~0% idle
+- HIGHMEM off, TCP TX: ~45% sys + ~46% softirq, ~8% idle
+- HIGHMEM off, TCP RX: ~50% sys + ~48% softirq, ~0% idle
+
+HIGHMEM `kmap_atomic_pfn()`/`kunmap_atomic()` cost in
+`cache-feroceon-l2.c` was responsible for a large part of the original
+network CPU overhead. Disabling HIGHMEM removes the kmap/kunmap and PTE
+hotspots entirely. This matches the historical Kirkwood report in
+<https://lists.infradead.org/pipermail/linux-arm-kernel/2014-July/268687.html>,
+which measured 246 Mbit/s with HIGHMEM on vs 942 Mbit/s with HIGHMEM off
+and TSO on.
+
+### Network profiles
+
+HIGHMEM on, TCP TX hotspots: `arm_copy_from_user` 11.8%,
+`feroceon_range_flush_kern_dcache_area` 9.9%,
+`__kmap_local_pfn_prot` + `kunmap_local_indexed` + `__kunmap_atomic`
+18.9%, `mv643xx_eth_xmit` 5.0%, `dma_map_phys` 3.9%.
+
+HIGHMEM on, TCP RX: `swapper`/`cpuidle` 28.2%, `memcpy` 12.1%,
+kmap/kunmap ~16-21%, GRO stack ~10%, Feroceon cache maintenance ~13%.
+
+HIGHMEM off, TCP TX: `arm_copy_from_user` 23.0%, `txq_reclaim` 4.5%,
+`feroceon_l2_clean_range` 3.9%, `memcpy` 3.0%, `mv643xx_eth_xmit` 2.9%,
+`tso_build_hdr` 2.5%, `handle_softirqs` 2.4%.
+
+HIGHMEM off, TCP RX: `memcpy` 28.9%, `feroceon_l2_inv_range` 5.0%,
+GRO stack ~9%, `mv643xx_eth_poll` 2.7%, `rxq_refill` 1.9%,
+`__copy_to_user_memcpy` 1.9%.
+
+### GRO on vs off
+
+| Test | GRO on | GRO off |
+|---|---:|---:|
+| TCP TX | 942 Mbit/s | 942 Mbit/s |
+| TCP RX | 620 Mbit/s | 557 Mbit/s |
+| TCP TX `-P 4` | 910 Mbit/s | 899 Mbit/s |
+| TCP RX `-P 4` | 605 Mbit/s | 548 Mbit/s |
+| TCP RX retransmits (6 s) | 0 | 11 |
+| UDP RX 1 Gbit/s offered | 70.4 Mbit/s, 93% loss | 91.8 Mbit/s, 90% loss |
+
+GRO off moves CPU from GRO handlers into per-packet
+receive/backlog/coalescing work and reduces TCP RX throughput ~10%. Keep
+GRO on. UDP overload results are not representative (both drop >90%).
+
+### iperf3 zero-copy paths
+
+- TX: `iperf3 -Z` (zero-copy send)
+- RX: `iperf3 -R --skip-rx-copy` (discard payload with `MSG_TRUNC`; measures
+  receive stack without the userspace copy, not a real data-delivery path)
+
+| Test | Normal | Zero-copy / skip-copy |
+|---|---:|---:|
+| TCP TX single | 942 Mbit/s | 942 Mbit/s |
+| TCP TX `-P 4` | 910 Mbit/s | 939 Mbit/s |
+| TCP RX single (`-R`) | 620 Mbit/s | **932 Mbit/s** |
+| TCP RX `-P 4` | 605 Mbit/s | **933 Mbit/s** |
+| TCP RX CPU | ~100% busy | ~90% busy (sys ~20%, softirq ~70%) |
+
+`-Z` TX profile (sampled 867 Mbit/s): `flush_dcache_folio` 12.1%,
+`feroceon_l2_clean_range` 3.2%, `txq_reclaim` 3.2%,
+`handle_softirqs` 2.5%, `shmem_file_splice_read` 2.0%,
+`feroceon_range_flush_kern_dcache_area` 1.7%; `arm_copy_from_user`
+disappears. RX skip-copy profile sampling was not usable (99.87% of
+samples attributed to `swapper`/`cpuidle_enter_state` despite mpstat
+showing ~90% CPU busy).
+
+### Other network kernel/ethtool knobs tested
+
+- `CONFIG_CACHE_FEROCEON_L2_WRITETHROUGH=y`: no network gain
+  (TX 942, RX 620, `-P 4` 929/602, `-Z` 940, skip-RX 933); reverted to
+  write-back.
+- `ethtool -G eth1 rx 4096 tx 4096`: no gain over default ring
+  (RX 128, TX 512).
+- `ethtool -C eth1 rx-usecs`: default 250 is best:
+  - 250 us: ~620-626 Mbit/s
+  - 500 us: ~620 Mbit/s
+  - 100 us: ~552 Mbit/s
+  - 0 us: ~523 Mbit/s
+- `net.core.dev_weight` 64 -> 128 -> 256: no change (~614-616 Mbit/s RX).
+- `net.core.gro_normal_batch` 8 -> 16: no change.
+- `/proc/net/softnet_stat`: backlog drops = 0, `time_squeeze` ~6 total;
+  `net.core.netdev_budget`/backlog tuning not needed.
+- Offloads already enabled: RX/TX checksum, TSO, GSO, GRO,
+  scatter-gather.
+- GCC 14 ARM valid CPU targets closest to Feroceon are `arm926ej-s` /
+  `arm1026ej-s`; there is no `marvell-f` target. Kernel already uses
+  `CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE` (-O2).
+
+### Network conclusions
+
+- Primary bottleneck is the single 1 GHz Feroceon core, especially VIVT
+  cache maintenance and copies.
+- `HIGHMEM=n` is the major documented Kirkwood fix (TX 551 -> 942 Mbit/s,
+  RX 324 -> 620 Mbit/s). HIGHMEM on adds kmap overhead even though the
+  256 MB board has no highmem pages.
+- TX reaches gigabit line rate after HIGHMEM is disabled. RX is limited
+  by the userspace copy/GRO/stack path at ~620 Mbit/s; skipping the
+  userspace copy reaches ~932 Mbit/s.
+- Keep GRO, TSO, GSO, checksum offloads on; keep default cx coalescing
+  250 us and default ring sizes.
+- Normal RX versus TX imbalance is largely the socket copy path, not a
+  missing flag.
+
+---
+
+## 2. SSD / filesystem / discard
+
+SSD: Patriot Burst 240 GB, SATA III drive linked at SATA II 3.0 Gbit/s.
+Published drive specs: sequential read ~555-560 MB/s, write ~455-500 MB/s,
+4K random read ~80K IOPS, write ~60K IOPS. SATA II payload ceiling is
+roughly ~300 MB/s.
+
+Operations performed on `/dev/sda`:
+
+- `blkdiscard -f /dev/sda`: ~0.14-0.19 s; TRIM supported
+  (`DISC-GRAN=512B`, `DISC-MAX=2G`, ATA Data Set Management TRIM).
+- New GPT with one 223.6 GiB Linux partition.
+- `mkfs.ext4 -F -E discard -L ix2bench /dev/sda1`: ~4.27 s.
+- First `fstrim -v /mnt/ssd`: **219 GiB trimmed** in 0.88 s; after deleting
+  a 2 GiB fio file, `fstrim` trimmed **2.1 GiB**.
+
+### Raw device fio (4K / 1M, direct=1, libaio)
+
+| Workload | Result |
+|---|---:|
+| Seq read 1M qd16 | **282 MB/s** (268 MiB/s) |
+| Seq write 1M qd16 | **270 MB/s** (257 MiB/s) |
+| 4K rand read qd32 | **5,944 IOPS** / 23.2 MiB/s |
+| 4K rand write qd32 | **5,587 IOPS** / 21.8 MiB/s |
+
+### ext4 filesystem fio
+
+| Workload | Result |
+|---|---:|
+| Seq read 1M qd16 | **277 MB/s** (265 MiB/s) |
+| Seq write 1M qd16 | **257 MB/s** (245 MiB/s) |
+| 4K rand read qd32 | **5,156 IOPS** / 20.1 MiB/s |
+| 4K rand write qd32 | **4,027 IOPS** / 15.7 MiB/s |
+| `hdparm -t` / `-T` | 118.6 MB/s / 221.9 MB/s |
+
+### XFS comparison
+
+XFS was built as a module (`CONFIG_XFS_FS=m`, `BR2_PACKAGE_XFSPROGS=y`)
+because building it in made the uImage 8.3 MiB and exceed U-Boot's 8 MiB
+`CONFIG_SYS_BOOTM_LEN`. XFS v5 (`crc=1`, `reflink=1`, `rmapbt=1`,
+`bigtime=1`) was formatted with default 4K blocks.
+
+| Workload | ext4 | XFS |
+|---|---:|---:|
+| Seq read 1M qd16 | 265 MiB/s (277 MB/s) | **269 MiB/s (283 MB/s)** |
+| Seq write 1M qd16 | 245 MiB/s (257 MB/s) | **255 MiB/s (268 MB/s)** |
+| 4K rand read qd32 | 5,156 IOPS (20.1 MiB/s) | **5,360 IOPS (20.9 MiB/s)** |
+| 4K rand write qd32 | 4,027 IOPS (15.7 MiB/s) | **4,088 IOPS (16.0 MiB/s)** |
+
+`fstrim` on mounted XFS reported 223.6 GiB trimmed. XFS was ~1.5-4%
+faster in these runs, but the difference is small and close to run-to-run
+noise: sequential throughput remains SATA II limited and random IOPS remain
+CPU limited. The SSD was restored to ext4 afterward.
+
+### Btrfs comparison
+
+Btrfs was also built as a module (`CONFIG_BTRFS_FS=m`,
+`BR2_PACKAGE_BTRFS_PROGS=y`) to stay below U-Boot's 8 MiB uImage limit.
+Default Btrfs (v5, `crc=1`, default COW + data checksums) was MUCH slower:
+
+| Workload | ext4 | XFS | Btrfs default | Btrfs `nodatacow,nodatasum` |
+|---|---:|---:|---:|---:|
+| Seq read 1M qd16 | 265 MiB/s | 269 MiB/s | **44.4 MiB/s** (454 MiB / 10.2 s) | 244 MiB/s |
+| Seq write 1M qd16 | 245 MiB/s | 255 MiB/s | **25.1 MiB/s** | 250 MiB/s |
+| 4K rand read qd32 | 5,156 IOPS (20.1 MiB/s) | 5,360 IOPS | **2,575 IOPS (10.1 MiB/s)** | 3,743 IOPS (14.6 MiB/s) |
+| 4K rand write qd32 | 4,027 IOPS (15.7 MiB/s) | 4,088 IOPS | **875 IOPS (3.5 MiB/s)** | 1,764 IOPS (7.1 MiB/s) |
+
+Default Btrfs is ~6× slower on sequential reads, ~10× slower on sequential
+writes, ~2× slower on 4K random reads, and ~4.6× slower on 4K random writes.
+Disabling COW and checksums (`mount -o remount,nodatacow,nodatasum`) recovers
+sequential performance nearly to ext4/XFS levels, but random read/write IOPS
+remain ~27% / ~55% lower than ext4/XFS. `fstrim` works on Btrfs (223.6 GiB
+initial, 4.1 GiB after deleting the 2 GiB fio file). The SSD was restored to
+ext4 afterward.
+
+XRAID: not benchmarked; as of Dec 2026 it is an initial public RFC/out-of-tree
+patch set for zoned XFS, not merged into mainline (and not in Linux 6.18.33).
+
+### IOPS profile (4K random direct I/O, perf cpu-clock)
+
+Raw random read: `flush_dcache_folio` 16.0%, `ata_scsi_queuecmd` 5.0%,
+`feroceon_flush_user_cache_range` 4.5%,
+`feroceon_range_flush_kern_dcache_area` 2.2%,
+`scsi_queue_rq`/blk-mq ~4%, AIO/GUP/syscall ~5%.
+
+Raw random write: `flush_dcache_folio` 17.8%,
+`ata_scsi_queuecmd` 5.2%, `feroceon_flush_user_cache_range` 2.0% +
+`feroceon_range_flush_kern_dcache_area` 1.9%, blk-mq/SCSI ~7%,
+AIO/copy ~5%.
+
+ext4 random write additionally shows `preempt_schedule_irq` 9.8%,
+`cpuidle_enter_state` 8.2%, `ata_scsi_queuecmd` 4.4%, task switching
+~6%, DIO completion worker cache flushes ~6%, ext4 write path ~4%.
+
+`io_uring` fio runs hung on this board/kernel and were killed; no
+io_uring numbers. Kernel has `CONFIG_IO_URING=y` and fio includes the
+engine, but the test workload did not complete.
+
+### Garage S3 object store on XFS
+
+Garage v2.6.0 (from source, tag v2.6.0) was cross-compiled for the board's
+ARMv5TE CPU with Rust 1.95.0 (`rustup target add --toolchain
+1.95-x86_64-unknown-linux-gnu armv5te-unknown-linux-musleabi`) and the
+Buildroot musl GCC 14.3 toolchain. It was built with
+`--no-default-features --features bundled-libs,sqlite` (SQLite is the
+recommended single-node DB engine; skipping the default `metrics` feature
+also avoids `prometheus`, which needs 64-bit atomics that ARMv5 lacks).
+`src/net/peering.rs` was patched to use `AtomicU32` instead of `AtomicU64`
+for the ping counter/timeout, since ARMv5 has no 64-bit atomics. The result
+is a 46.6 MiB static ARMv5 ELF; it is not part of the Buildroot image.
+
+Test setup:
+
+- XFS v5 on `/dev/sda1` (`crc=1 reflink=1 rmapbt=1 bigtime=1`, 4K blocks),
+  Garage `metadata_dir`/`data_dir` under `/mnt/ssd/garage`.
+- Garage single-node mode: `replication_factor = 1`, `db_engine = "sqlite"`,
+  default `metadata_fsync = false`, `data_fsync = false`,
+  `compression_level = 1` (zstd), 1 MiB blocks, S3 over HTTP port 3900
+  (no TLS, loopback-free GbE LAN test).
+- Client: boto3 1.45.0 on the host, path-style S3, random incompressible
+  payloads, 10 s timed runs for small/medium objects and 3 runs for the
+  64 MiB tests.
+- Garage RSS stayed ~25-33 MiB on the 236 MiB board; no OOM or errors.
+
+| Workload | Result |
+|---|---:|
+| 64 MiB PUT, 1 stream | **2.7 / 3.0 / 2.9 MiB/s** (~23.3 / 21.4 / 21.8 s) |
+| 64 MiB GET, 1 stream | **6.3 / 6.5 / 6.5 MiB/s** (~10.2 / 9.8 / 9.8 s) |
+| 16 MiB PUT, 4 streams (64 MiB total) | **2.9 / 3.0 / 3.0 MiB/s** (~21.5 s) |
+| 16 MiB GET, 4 streams (64 MiB total) | **6.4 / 6.5 / 6.5 MiB/s** (~9.9 s) |
+| 1 MiB PUT, 8 workers, 10 s | **31 objects, ~2.7-3.0 MiB/s** |
+| 1 MiB GET, 8 workers, 10 s | **69 objects, ~6.2 MiB/s** |
+| 4 KiB PUT, 16 workers, 10 s | **197 ops in 10.32 s = 19.1 op/s** (0.07 MiB/s) |
+| 4 KiB GET, 16 workers, 10 s | **1,052 ops in 10.15 s = 103.6 op/s** (0.40 MiB/s) |
+
+Concurrency does not improve large-object throughput: 4 streams give the
+same ~3 MiB/s PUT and ~6.5 MiB/s GET as one stream. XFS/SSD/network are not
+the limit (raw XFS is ~269/255 MiB/s read/write, and GbE TCP is ~942/620
+Mbit/s TX/RX). `mpstat` during 1 MiB GET showed ~93% CPU busy (~80% user,
+~16% sys, 0% iowait). `perf record -e cpu-clock` profiles:
+
+- Large GET: **70.3% of all samples in `blake2::Blake2bVarCore::compress`**
+  (and 3.3% in `congruent_aligned32`); `DataBlock::verify()` hashes every
+  plain block with BLAKE2b-512 on read. BLAKE2b on this single 32-bit ARMv5
+  core is the hard ceiling at ~6.5 MiB/s.
+- Large PUT: BLAKE2b 24.6%, SHA-256 14.0% (S3 request hashing), MD5 3.4%
+  (S3 ETag), zstd compression ~7% (incompressible random blocks are still
+  offered to zstd level 1), crc32 ~3.5%; plus XFS/SQLite/copy overhead.
+- Small 4 KiB PUT: dominated by SQLite metadata work (`sqlite3RunParser`,
+  `sqlite3VdbeExec`, WAL checksums, malloc/free, etc.) plus per-request
+  hashing; ~50-60 ms of CPU per object even with 8-16 concurrent clients.
+  4 KiB GET is much cheaper (no metadata write transaction) at ~104 op/s.
+
+Implications: Garage works within 236 MiB RAM on the ix2-200, but it is
+CPU-bound well below the board's raw disk and network limits. Default
+Btrfs/COW data integrity and Garage's own BLAKE2b + optional zstd/SHA-256
+cost are expensive on one ARMv5 core. These numbers are plain HTTP without
+TLS and with Garage's default `metadata_fsync=false`; enabling fsync or
+putting TLS in front would reduce write/request throughput further.
+
+The test binary was removed, Garage stopped, and the SSD was restored to a
+clean ext4 `ix2bench` partition and trimmed.
+
+### Restic against rest-server on XFS
+
+Tested restic 0.20.0 (linux/amd64 client on the host) against rest-server
+0.15.0 on the ix2-200. rest-server was built from source with Go 1.27.5
+for `linux/arm GOARM=5` (9.9 MiB static binary; the official ARM release is
+armv6/7 and will not run on ARMv5). Repository on XFS v5
+(`/mnt/ssd/restic-repo`), rest-server started with `--no-auth` on HTTP
+port 8000; no TLS. RSS was only ~8.6-12.3 MiB on the 236 MiB board.
+
+Dataset: 1,001 random incompressible files = **1.019 GiB** (one 1 GiB
+random file + 5,000 × 4 KiB random files). Client cache on host tmpfs.
+
+| Operation | Time | Throughput |
+|---|---:|---:|
+| `restic init` | 3.46 s | — |
+| Initial backup, default rest-server | 160.29 s | **6.5 MiB/s** |
+| Incremental backup (+64 MiB new file), default | 10.95 s | **5.8 MiB/s** |
+| No-change backup | 0.86 s | 0 bytes uploaded (731 B metadata) |
+| Restore latest (1.019 GiB) | 30.1 s | **34.7 MiB/s** |
+| Restore #2 (CPU sampled) | 30.5 s | 34.2 MiB/s |
+| Initial backup, `--no-verify-upload` | 36.85 s | **28.3 MiB/s** |
+
+Restore was verified with `cmp` of the 1 GiB file. During restore the board
+was ~89% CPU busy (63.7% sys, 15.7% softirq, 8.2% user, ~11% idle, 0%
+iowait), so even the read path is CPU-bound in Go HTTP/network syscalls
+rather than SSD or link limited.
+
+The dominant backup bottleneck is rest-server's default upload integrity
+verification: it SHA-256 hashes every uploaded byte on the ARMv5 core
+(Go's SHA-256 runs at only ~9.8 MB/s here; see the hash benchmark section).
+Disabling it with `--no-verify-upload` (the flag exists specifically for
+very low-power devices) raises initial backup throughput 4.4× from
+6.5 MiB/s to 28.3 MiB/s. With verification off, the board is still the
+limit (~28 MiB/s backup, ~34 MiB/s restore) vs raw network 942/620 Mbit/s
+and XFS ~269/255 MiB/s. These are unauthenticated plain-HTTP numbers; TLS
+or auth would add more ARMv5 CPU cost.
+
+rest-server was stopped, `/tmp/rest-server` removed, and the SSD restored
+to a clean ext4 `ix2bench` partition and trimmed.
+
+#### Restic through a WireGuard tunnel
+
+Kernel WireGuard tunnel between host (`10.200.0.1`) and board
+(`10.200.0.2`), MTU 1420, rest-server bound to the tunnel address, same
+1.019 GiB dataset and XFS repository. Direct numbers are from the table
+above; tunnel tests used rest-server 0.15.0 (unstripped binary, same
+source) and host restic 0.20.0.
+
+| Operation | Direct | WireGuard tunnel | Share of direct |
+|---|---:|---:|---:|
+| `restic init` | 3.46 s | 3.55 s | — |
+| Initial backup, default verification | 6.5 MiB/s | **4.07 MiB/s** (256.42 s) | **63%** |
+| Incremental backup (+64 MiB) | 5.8 MiB/s | **3.89 MiB/s** (16.45 s) | **67%** |
+| No-change backup | 0.86 s | 0.84 s | — |
+| Restore 1.019 GiB | 34.7 MiB/s | **7.38 MiB/s** (141.46 s) | **21%** |
+| Initial backup, `--no-verify-upload` | 28.3 MiB/s | **5.89 MiB/s** (177.22 s) | **21%** |
+
+Restored data matched with `cmp`. Raw kernel WireGuard on this board was
+~80.5 Mbit/s (~9.6 MiB/s); the tunneled restore reaches ~62 Mbit/s (7.4
+MiB/s), while backup with SHA-256 verification is ~34 Mbit/s (4.1 MiB/s).
+Disabling verification inside the tunnel only raises backup from 4.1 to
+5.9 MiB/s because WireGuard/network CPU is now co-limiting.
+
+`perf record -e cpu-clock -a -F 99` profiles on the board (8 s windows,
+793-794 samples each; CPU ~100% busy, no idle samples):
+
+- **Restore through WireGuard** (host -> board requests, board -> host
+  bulk data): rest-server Go user code is only **2.9%**; kernel is 96.8%.
+  WireGuard crypto/pipeline: `chacha_doarm` **28.1%**,
+  `poly1305_blocks_arm` **5.8%**, `wg_packet_decrypt_worker` 1.8%,
+  `chacha20poly1305_crypt_sg_inplace` 1.1%, `wg_packet_receive` 0.9%,
+  workers/encrypt/decrypt ~5%; network/stack copies and scheduling:
+  `memcpy` 4.5%, `finish_task_switch` 3.4%,
+  `csum_partial_copy_nocheck` 3.2%, `arm_copy_from_user` 2.6%,
+  `process_one_work` 1.4%, `mv643xx_eth_poll` 1.3%, `memset` 1.1%,
+  `feroceon_l2_clean_range` 1.0%, `bh_worker` 1.0%; XFS/disk <1%.
+- **Verified backup through WireGuard**: rest-server Go user 44.9%
+  (**`crypto/internal/fips140/sha256.blockGeneric` 42.6%**), kernel 54.5%
+  (`chacha_doarm` 13.2%, `finish_task_switch` 5.5%,
+  `poly1305_blocks_arm` 4.5%, `memcpy` 1.6%, `copy_page` 1.1%,
+  `wg_packet_receive` 1.0%, `arm_copy_from_user` 1.0%,
+  `wg_packet_rx_poll` 0.9%, XFS/writeback small).
+- **`--no-verify-upload` backup through WireGuard**: Go user 10.7%,
+  kernel 86.6%, other 2.6%; `chacha_doarm` **20.0%**,
+  `poly1305_blocks_arm` **7.4%**, `finish_task_switch` 6.3%,
+  `memcpy` 2.1%, `arm_copy_from_user` 2.1%, `memset` 1.9%,
+  `wg_packet_send_staged_packets` 1.6%, `handle_softirqs` 1.4%,
+  `chacha20poly1305_crypt_sg_inplace` 1.3%; Go work is spread across
+  runtime/netpoll/fd I/O.
+
+Conclusion: the WireGuard tunnel converts the benchmark into a single-core
+kernel Crypto/network workload. On restore, WireGuard ChaCha20/Poly1305
+and stack copies consume the CPU and leave only ~21% of direct throughput.
+On verified backup, Go SHA-256 and WireGuard share the core, leaving ~63%;
+removing SHA-256 still only recovers to ~21% of direct no-verify speed
+because the tunnel ceiling is ~5.9 MiB/s.
+
+#### rest-server zero-copy + OpenSSL SHA-256 prototype
+
+Implemented in the `artizirk/rest-server` fork at
+`/home/arti/code/rest-server` (v0.15.0, changes uncommitted; build notes in
+`docs/rest-server-armv5.md`):
+
+- `repo/response_writer.go`: replaced the `miolini/datacounter` wrapper
+  with a local `responseWriterCounter` implementing `io.ReaderFrom` and
+  `Unwrap`, so `http.ServeContent` reaches Go net/http's `sendfile` path
+  while still counting bytes and setting `X-Runtime`.
+- `internal/sha256`: default build retains `minio/sha256-simd`; building
+  with `-tags openssl` and cgo uses OpenSSL EVP SHA-256 (needs target
+  `libcrypto.so.3`).
+- Added unit tests for the counter wrapper and SHA-256 (`go test ./...`
+  passes, including `-tags openssl` for `internal/sha256` on host).
+
+Validation on board (XFS, same benchmark setup):
+
+| Test | Before | With prototype |
+|---|---:|---:|
+| Direct HTTP GET (18 MiB blob) | 33.4 MiB/s raw ceiling | **91.2 MB/s**, 30 `sendfile64` calls |
+| Direct restic restore 1.019 GiB | 34.7 MiB/s | **79.3 MiB/s** (13.16 s, 2.3×) |
+| Direct verified backup (256 MiB) | 6.5 MiB/s baseline | **10.9 MiB/s** (~1.7×) |
+| Tunnel verified backup (256 MiB) | 4.07 MiB/s baseline | **4.68 MiB/s** (~+15%) |
+| Tunnel restore (256 MiB, zero-copy) | 7.38 MiB/s baseline | **8.29 MiB/s** (~+12%) |
+
+`strace -e trace=sendfile64` on the board confirmed 30 `sendfile64`
+syscalls for the prototype GET (shipped rest-server made none). The
+tunnel benchmarks show the remaining limit is WireGuard kernel crypto and
+network stack on the single ARMv5 core; zero-copy helps direct restore
+2.3× (`--no-verify-upload` still matters for backup).
+
+### SSD conclusions
+
+- Sequential I/O (~270-282 MB/s raw, ~257-277 MB/s ext4) is limited by
+  the SATA II 3 Gbit/s link, not the SSD. The SSD's SATA III ratings are
+  unreachable on the ix2-200.
+- Random 4K I/O is CPU-bound on the single Feroceon core: ~6K raw IOPS
+  vs the SSD's 60-80K rating. Cache maintenance (D-cache flushes for DMA)
+  plus SCSI/ATA/blk-mq and AIO/syscall overhead consume the CPU.
+- Feroceon L2 write-through configuration does not help: the profile is
+  dominated by L1 VIVT D-cache maintenance, not L2 range cleans.
+- Discard/TRIM work correctly: `blkdiscard` and `fstrim` are fast and
+  effective.
+- Disk was left as a clean GPT / ext4 `ix2bench` filesystem, unmounted.
+
+---
+
+## 3. Encryption, TLS, LUKS, WireGuard, CESA
+
+### Hardware crypto engine (Marvell CESA)
+
+`/proc/crypto` exposes CESA algorithms (`mv-*`, async, priority 300 for
+ciphers, priority 0 for hashes):
+
+- `cbc(aes)`, `ecb(aes)`
+- `cbc(des)`, `ecb(des)`, `cbc(des3_ede)`, `ecb(des3_ede)`
+- `md5`, `sha1`, `sha256`, HMAC variants (priority 0; generic sha256 is 300)
+- composite `xts(aes) xts(mv-ecb-aes)` via `mv-ecb-aes`
+
+No CESA support for CTR, GCM, ChaCha20-Poly1305, Curve25519, BLAKE2s, or
+SHA-512.
+
+dm-crypt does not use CESA: the driver sets
+`CRYPTO_ALG_ALLOCATES_MEMORY` because it allocates DMA descriptors/ops
+per request, and dm-crypt rejects such drivers to avoid deadlock/error
+paths (see kernel commits `b8aa7dc5c753` and `cd74693870fb`). Confirmed
+by interrupt counts: actual LUKS+fio runs left the CESA IRQ count
+unchanged (`1552 -> 1552`, later `3104 -> 3104`).
+
+`cryptsetup benchmark` uses the kernel crypto path and does hit CESA:
+- `aes-cbc 256b`: 27.0 / 27.1 MiB/s enc/dec (CESA IRQ +848)
+- `aes-xts 512b`: 22.3 / 22.6 MiB/s enc/dec (CESA IRQ +704)
+
+### OpenSSL 3.6.2 software speeds (16 KiB blocks)
+
+OpenSSL is built with `no-afalgeng`; no cryptodev. All TLS is software.
+
+| Primitive | Throughput |
+|---|---:|
+| AES-128-CBC | 14.45 MB/s |
+| AES-256-CBC | 10.86 MB/s |
+| AES-128-GCM | 7.93 MB/s |
+| AES-256-GCM | 6.65 MB/s |
+| ChaCha20-Poly1305 | **31.38 MB/s** |
+| SHA-256 | 23.20 MB/s |
+
+Asymmetric: RSA-2048 sign ~21 ops/s (~48 ms), verify ~798 ops/s;
+ECDSA P-256 sign ~806 ops/s, verify ~367 ops/s.
+
+### TLS 1.3 (openssl s_time, 1 MiB HTTP file per connection)
+
+| Direction | Cipher | New connections | Reused session |
+|---|---|---:|---:|
+| host -> board (board decrypt) | TLS_AES_256_GCM_SHA384 | ~3.7 MiB/s | **~4.7 MiB/s** |
+| board -> host (board encrypt) | TLS_AES_256_GCM_SHA384 | ~2.7 MiB/s | **~4.3 MiB/s** |
+| host -> board (board decrypt) | TLS_CHACHA20_POLY1305_SHA256 | ~10.7 MiB/s | **~12.0 MiB/s** |
+| board -> host (board encrypt) | TLS_CHACHA20_POLY1305_SHA256 | ~6.0 MiB/s | **~11.3 MiB/s** |
+
+### LUKS2 / dm-crypt on `/dev/sda1`
+
+LUKS2 containers created with AES-XTS-512 and AES-CBC-256; fio direct
+I/O, 5 s tests. CESA was not used by dm-crypt (IRQ flat).
+
+| Cipher | Workload | Default workqueues | `--perf-no_read_workqueue --perf-no_write_workqueue` |
+|---|---|---:|---:|
+| AES-XTS-512 | seq write 1M qd16 | 5.81 MiB/s | 5.74 MiB/s |
+| AES-XTS-512 | seq read 1M qd16 | 5.80 MiB/s | 5.92 MiB/s |
+| AES-XTS-512 | 4K rand read qd32 | 1,037 IOPS | 1,069 IOPS |
+| AES-XTS-512 | 4K rand write qd32 | 995 IOPS | 1,100 IOPS |
+| AES-CBC-256 | seq write 1M qd16 | 5.93 MiB/s | not tested |
+| AES-CBC-256 | seq read 1M qd16 | 6.49 MiB/s | not tested |
+| AES-CBC-256 | 4K rand read qd32 | 1,135 IOPS | not tested |
+| AES-CBC-256 | 4K rand write qd32 | 1,017 IOPS | not tested |
+
+Cloudflare's dm-crypt workqueue article (`speeding-up-linux-disk-encryption`)
+led to testing the workqueue-bypass flags. On this single-core ARMv5 they
+provide only a small random-write gain (~10%) and no sequential benefit;
+software AES-XTS and per-request overhead dominate.
+
+### WireGuard
+
+Kernel WireGuard (built-in, `CONFIG_WIREGUARD=y`), board↔host tunnel over
+eth1:
+
+| Implementation | Direction | Throughput | Board CPU |
+|---|---|---:|---|
+| Kernel WireGuard | board -> host | 80.5 Mbit/s | ~95-100% busy |
+| Kernel WireGuard | host -> board | 80.7 Mbit/s | ~95-100% busy |
+| wireguard-go v0.0.20250522 | board -> host | 32.0 Mbit/s | ~75% user / 19% sys / 6% softirq |
+| wireguard-go v0.0.20250522 | host -> board | ~21.5-22.2 Mbit/s | ~68-70% user / 24-28% sys / 6-8% softirq |
+
+WireGuard-go was cross-compiled with Go 1.27.5 for `GOOS=linux
+GOARCH=arm GOARM=5 CGO_ENABLED=0`. The board needed `CONFIG_TUN=y`; the
+test build also had to work around wireguard-go's raw `SIOCSIFMTU` ioctl
+returning `EINVAL` on this ARMv5 build (set MTU 1420 via `ip link set`).
+Neither implementation uses CESA.
+
+### kTLS with ChaCha20-Poly1305 (TLS 1.3)
+
+Enabled `CONFIG_TLS=y`, `CONFIG_CRYPTO_CHACHA20POLY1305=y` and rebuilt
+OpenSSL with `enable-ktls` (Buildroot patch:
+`buildroot/patches/0001-libopenssl-enable-ktls.patch`). Verified TLS 1.3
+ChaCha20-Poly1305 works and switches to kernel TLS: `/proc/net/tls_stat`
+incremented `TlsTxSw`/`TlsRxSw` per connection (54 total by end of tests).
+`openssl s_server -ktls -sendfile` reported `KTLS SENDFILE ... OK`.
+
+32 MiB single-connection transfers over TLS 1.3
+`TLS_CHACHA20_POLY1305_SHA256`:
+
+| Direction / mode | Throughput |
+|---|---:|
+| Board server TX, plain TLS | 14.04 MiB/s |
+| Board server TX, `-ktls` | 11.27 MiB/s |
+| Board server TX, `-ktls -sendfile` | 14.17 MiB/s |
+| Board server TX, `-ktls -sendfile -zerocopy_sendfile` | 14.35 MiB/s |
+| Board client RX, plain TLS | 6.86 / 6.86 MiB/s (two runs) |
+| Board client RX, `-ktls` | 5.89 / 5.85 MiB/s (two runs) |
+
+kTLS works correctly, but on this single-core ARMv5 it does not improve
+ChaCha20-Poly1305 throughput: TX with sendfile/zerocopy is roughly equal to
+userspace TLS, plain kTLS TX is slower, and kTLS RX is ~15% slower than
+OpenSSL userspace (the kernel ChaCha20-Poly1305 implementation is slower
+than OpenSSL's userspace code on this CPU). Keep userspace TLS for
+ChaCha20-Poly1305 unless zero-copy sendfile is specifically useful.
+
+### SSH / SCP throughput (Dropbear 2026.91)
+
+Board runs Dropbear 2026.91; host OpenSSH client negotiated
+`chacha20-poly1305@openssh.com` by default. Tests used 128 MiB in-memory
+streams (`dd`/`cat` over `ssh`, no disk) and 32 MiB tmpfs files for `scp -O`
+(OpenSSH's default SFTP scp fails because Dropbear has no
+`/usr/libexec/sftp-server`).
+
+| Method | Direction | Result |
+|---|---|---:|
+| `ssh` stream, default ChaCha20-Poly1305 | host -> board | **7.5 MiB/s** (60 Mbit/s) |
+| `ssh` stream, default ChaCha20-Poly1305 | board -> host | **7.8 MiB/s** (62 Mbit/s) |
+| `ssh` stream, `-c aes128-ctr` | host -> board | 3.3 MiB/s (27 Mbit/s) |
+| `ssh` stream, `-c aes128-ctr` | board -> host | 3.4 MiB/s (27 Mbit/s) |
+| `scp -O` (tmpfs file) | host -> board | **6.9 MiB/s** |
+| `scp -O` (tmpfs file) | board -> host | **7.1 MiB/s** |
+
+SSH/SCP is CPU-bound on the single ARMv5 core in Dropbear's crypto/SSH
+code, not disk or GbE limited (raw network is 942/620 Mbit/s, XFS is
+~257-269 MiB/s). ChaCha20-Poly1305 is ~2.3× faster than AES-128-CTR here,
+so keep the default ChaCha20 cipher. For `scp` from modern OpenSSH use
+`scp -O`, or use an `ssh ... 'cat > file'` pipe for slightly higher
+throughput.
+
+### CPU hash throughput (OpenSSL 3.6.2 and Go 1.27.5)
+
+OpenSSL `speed -seconds 1 -bytes 16384 -evp <digest>` (16 KiB buffer):
+
+| Digest | Throughput |
+|---|---:|
+| MD5 | 69.63 MB/s |
+| SHA-1 | 33.78 MB/s |
+| SHA-256 | 23.18 MB/s |
+| RIPEMD-160 | 21.07 MB/s |
+| SM3 | 18.32 MB/s |
+| BLAKE2s-256 | 17.19 MB/s |
+| SHA-512 | 10.44 MB/s |
+| BLAKE2b-512 | 10.13 MB/s |
+| SHA3-256 | 9.29 MB/s |
+
+OpenSSL 3.6.2 has no BLAKE3. For comparison, a small static Go 1.27.5
+ARMv5 benchmark (16 KiB repeated for 2 s) measured the implementations
+relevant to Go servers such as rest-server:
+
+| Algorithm | Throughput |
+|---|---:|
+| xxHash64 (non-crypto) | 89.99 MB/s |
+| CRC32-IEEE (non-crypto) | 80.08 MB/s |
+| MD5 | 78.44 MB/s |
+| SHA-1 | 36.25 MB/s |
+| **BLAKE3** | **23.44 MB/s** |
+| Poly1305 (one-shot MAC) | 19.72 MB/s |
+| BLAKE2s-256 | 12.46 MB/s |
+| **SHA-256** | **9.80 MB/s** |
+| BLAKE2b-512 | 9.72 MB/s |
+| SHA-512 | 5.35 MB/s |
+
+On this 32-bit ARMv5 core, 64-bit-word hashes (SHA-512, BLAKE2b, SHA3)
+are ~10 MB/s or less. BLAKE2s is not faster than SHA-256 here. MD5 and
+SHA-1 are the fastest cryptographic hashes but are broken; BLAKE3 is the
+fastest reasonably strong hash in Go at ~23.4 MB/s (~2.4× Go SHA-256),
+but it is still not in OpenSSL and cannot replace SHA-256 in restic's
+REST protocol (object IDs are SHA-256 hashes). OpenSSL's SHA-256 is 2.4×
+faster than Go's SHA-256 (23.2 vs 9.8 MB/s), so using optimized SHA-256
+in rest-server via cgo/assembly could raise verified backups from
+~6.5 MiB/s toward ~12 MiB/s, but still far below `--no-verify-upload`
+(~28 MiB/s). CRC32/xxHash are fast non-cryptographic checksums, not
+content hashes for a repository.
+
+### Crypto conclusions
+
+- **CESA is not usable for modern encrypted workloads on this kernel:**
+  dm-crypt filters it out (`CRYPTO_ALG_ALLOCATES_MEMORY`), OpenSSL has
+  no afalg/cryptodev engine, and WireGuard uses in-kernel library
+  primitives (ChaCha20/Curve25519/BLAKE2s) outside CESA's algorithm set.
+  Only legacy AES-CBC/ECB/DES/3DES and low-priority hashes are available
+  through the kernel crypto API.
+- **LUKS/dm-crypt is CPU-bound in software at ~6 MiB/s sequential and
+  ~1K 4K-IOPS.** Workqueue-bypass flags barely help on one core. A
+  patched CESA driver that preallocates request objects and passes
+  dm-crypt's allocation filter could improve legacy CBC/XTS, but would
+  be a kernel patch and still wouldn't accelerate TLS/WireGuard modes.
+- **TLS:** ChaCha20-Poly1305 is much faster than AES-GCM on this CPU
+  (~12 MiB/s vs ~4-5 MiB/s reused-session TLS1.3); prefer ChaCha20 when
+  the server supports it if throughput matters. RSA-2048 private-key
+  operations are very slow (~21/s), making ECDSA/P-256 handshakes
+  strongly preferable.
+- **WireGuard:** kernel implementation (~80 Mbit/s) is 2.5-3.7× faster
+  than wireguard-go userspace (~22-32 Mbit/s); keep kernel WireGuard.
+- **SSH/SCP:** Dropbear with default ChaCha20-Poly1305 reaches ~7.5-7.8
+  MiB/s (~60-62 Mbit/s) in either direction; `scp -O` gets ~7 MiB/s.
+  AES-128-CTR is ~3.3-3.4 MiB/s. It is CPU-bound on the ARMv5 core.
+
+---
+
+## Overall conclusion
+
+The ix2-200 is dominated by its single 1 GHz ARMv5TE core:
+
+- Network reaches gigabit TX after disabling HIGHMEM; stock RX is limited
+  by software copy/stack at ~620 Mbit/s (zero-copy path ceiling ~932 Mbit/s).
+  The page_pool/page-frag `mv643xx_eth` RX patch raises normal RX to
+  ~746 Mbit/s and REST O_DIRECT upload to ~57 MiB/s.
+- SSD sequential throughput hits the SATA II link ceiling (~270-282 MB/s),
+  while random 4K IOPS are CPU-bound at ~6K raw (~4-5K with ext4).
+- The Marvell CESA engine is effectively limited to legacy algorithms and
+  excluded from dm-crypt, OpenSSL, and WireGuard on modern kernels.
+- LUKS runs software-only at ~6 MiB/s sequential / ~1K random IOPS;
+  workqueue flags do not materially change that on one core.
+- Kernel WireGuard (~80 Mbit/s) clearly beats userspace wireguard-go
+  (~22-32 Mbit/s) on this hardware.
+- Garage S3 on XFS is CPU-bound far below the SSD/network ceiling:
+  ~2.9 MiB/s PUT, ~6.5 MiB/s GET for large objects, ~19 op/s 4K PUT and
+  ~104 op/s 4K GET. The GET ceiling is dominated by BLAKE2b block
+  verification (~70% of CPU samples); 4K PUT is dominated by SQLite
+  metadata overhead. TLS or fsync would make it slower still.
+- restic/rest-server on XFS is also CPU-bound: ~6.5 MiB/s backup with
+  rest-server's default SHA-256 upload verification (~28 MiB/s with
+  `--no-verify-upload`) and ~34 MiB/s restore.
+
+### Kernel file-server receive paths (7.4-rc7)
+
+Tested kernel-side file server receive paths on the same clean ext4 4K
+filesystem (`/dev/sda1`, label `ix2bench`), host writing 1 GiB random data
+with `dd bs=1M conv=fdatasync` over GbE:
+
+| Path | Receive/write throughput |
+|---|---:|
+| restic REST, no-verify, buffered splice | **40.2 MiB/s** |
+| restic REST, no-verify, O_DIRECT align 4096 | **53.2 MiB/s** |
+| Linux kernel NFSD v3/TCP, buffered (`io_cache_write=0`, async export) | **38.0 MiB/s** |
+| Linux kernel NFSD v3/TCP, direct (`io_cache_write=2`) | **36.7 MiB/s** |
+| ksmbd SMB3.1.1 (`mount.cifs`, `wsize/rsize=4M`) | **38.7 MiB/s** |
+
+NFSD was run with 4 nfsd threads and `max_block_size=1048576` on the
+server (default is 32 KiB on this 256 MB board). ksmbd was built as a
+kernel server with `/mnt/ssd` exported read/write.
+
+The kernel servers are not faster for receive/write than userspace
+O_DIRECT. They are close to the buffered REST result:
+
+- NFSD receive copies skb data into its `rq_pages` (`skb_copy_datagram_iter`)
+  and then does a buffered `vfs_iocb_iter_write()` into page cache. NFSD's
+  splice zero-copy path is for **reads/restores**, not WRITE receive.
+  NFSD direct write was slightly slower.
+- ksmbd receives with `kernel_recvmsg()` into kernel buffers and writes
+  through the VFS page cache; it has no zero-copy receive path.
+- Linux has only 9P and NBD **clients** in the kernel; there is no
+  in-kernel 9P server or NBD server. Both `CONFIG_NET_9P` and
+  `CONFIG_BLK_DEV_NBD` are also disabled in the debug 7.4 config. A
+  userspace `nbd-server`/Samba/9P server would add user copies and would
+  not beat the O_DIRECT REST path.
+- The 2.6.31 OEM `write_from_socket_to_file()`/`recvfile` code is not in
+  mainline 7.4; it was an OEM Samba-oriented kernel_recvmsg-to-page-cache
+  path, not a general zero-copy TCP receive API.
+
+The above 7.4 benchmark kernel needed LZMA compression to stay under the
+U-Boot 8 MiB `bootm` limit after adding NFSD and ksmbd.
+
+### `mv643xx_eth` page_pool / page-frag RX (7.4-rc7)
+
+Implemented page_pool-backed RX in `drivers/net/ethernet/marvell/mv643xx_eth.c`
+(7.4-rc7 `ix2-200` branch) to remove the per-packet `dma_map_single()` /
+`dma_unmap_single()` and skb-head allocation on the receive path:
+
+- Added a per-RX-queue `page_pool` with `PP_FLAG_DMA_MAP |
+  PP_FLAG_DMA_SYNC_DEV`, and `select PAGE_POOL` in the driver Kconfig.
+- RX descriptors hold page_pool buffer DMA addresses; `rxq_process()` syncs
+  the received range for CPU, builds skbs with `napi_build_skb()`, marks
+  them with `skb_mark_for_recycle()`, and preserves the 2-byte hardware
+  prefix, FCS trimming, `LAYER_4_CHECKSUM_OK`, and drop/error accounting.
+- For MTU 1500, buffers are 2 KiB page_pool fragments split from order-3
+  (32 KiB) pages, giving 16 packets per page and matching the locality of
+  the previous 32 KiB `page_frag` allocations. Larger MTUs automatically
+  select a whole high-order page; MTU 9500 uses order-2 (16 KiB) pages.
+  RX queues are torn down and recreated on MTU change and interface stop.
+- Fixed NAPI budget/refill starvation in `mv643xx_eth_poll()`: TX cleanup
+  and RX ring refill no longer consume the NAPI packet budget, the 16-packet
+  per-iteration cap was removed, and the RX ring is refilled immediately
+  after `rxq_process()`. This cut `rx_discard`/`rx_overrun` during a mixed
+  iperf + 2 GiB REST run from ~94K/31 to ~4K/7 and raised buffered REST
+  throughput.
+
+Results on the same 7.4-rc7 kernel/rootfs/ext4 4K filesystem (host -> board):
+
+| Path | Before (`uImage.7.4-servers`) | After page_pool + NAPI fix (`uImage.7.4-pagepool`) |
+|---|---:|---:|
+| `iperf3 -R` normal RX | ~620 Mbit/s | **750 Mbit/s** (runs 727-755) |
+| `iperf3 -R --skip-rx-copy` | ~932 Mbit/s | 914 Mbit/s (runs 908-917) |
+| restic REST no-verify, buffered splice | 39.9 MiB/s | **41.5-42.1 MiB/s** |
+| restic REST no-verify, O_DIRECT 4096 | 54.4 MiB/s | **56.8-57.8 MiB/s** |
+
+An intermediate version using one full 4 KiB order-0 page per packet
+regressed buffered REST upload to ~30 MiB/s (iperf still improved to
+~690-740 Mbit/s); the baseline `netdev_alloc_skb()` path already used
+page-frag heads from 32 KiB `page_frag` pages, so matching that 32 KiB
+page locality while still recycling through page_pool was the key to
+keeping buffered splice throughput at parity and improving O_DIRECT.
+MTU 1500 <-> 9000 transitions and interface down/up were exercised without
+warnings or leaks. The final image is
+`buildroot/output/images/ix2-200/uImage.7.4-pagepool`.
+
+#### iperf3 re-run with perf profiling
+
+Re-ran iperf3 on the final page_pool + NAPI-fix kernel (three 10 s runs per
+direction; host -> board = RX, board -> host = TX), profiling the middle
+run with `perf record -e cpu-clock -a -F 99` (~1090 samples):
+
+| Test | Runs (Mbit/s) | Average |
+|---|---|---:|
+| RX normal (host -> board) | 745, 719*, 748 | 737 Mbit/s |
+| RX `--skip-rx-copy` | 915, 915, 914 | 915 Mbit/s |
+| TX normal (board -> host) | 927, 905, 920 | 917 Mbit/s |
+
+`*` Profiled run; it also had 51 TCP retransmits. After the runs
+`rx_errors`/`rx_dropped`/`rx_overrun` were all 0, `rx_discard` = 146, and
+softnet `time_squeeze` = 2.
+
+Perf symbols (exclusive, % of all CPU samples):
+
+- **RX normal:** `memcpy` 37.3%, `swapper` 9.2% (idle),
+  `feroceon_l2_inv_range` 7.9%, GRO ~10.1%, `mv643xx_eth_poll` 3.0%,
+  `arch_sync_dma_for_device` 2.0%, `memset` 2.1%,
+  `__copy_to_user_memcpy` 1.6%, `napi_build_skb` 1.2%,
+  `arch_sync_dma_for_cpu` 0.5%.
+- **RX `--skip-rx-copy`:** `swapper` 48.3%, `feroceon_l2_inv_range` 11.5%,
+  GRO ~16%, `mv643xx_eth_poll` 5.6%, `memset` 4.2%,
+  `arch_sync_dma_for_device` 3.9%, `napi_build_skb` 1.8%,
+  `rxq_refill` 1.6%, `memcpy` 0.3%.
+- **TX normal:** `arm_copy_from_user` 22.5%, `swapper` 24.7%,
+  `feroceon_l2_clean_range` 5.7%, `txq_reclaim` 4.2%,
+  `mv643xx_eth_xmit` 2.8%, `tso_build_hdr` 2.2%.
+
+Raw samples and reports are in `/tmp/opencode/iperf_perf_reports/`.
+
+### Additional RX optimizations (7.4-rc7 `uImage.7.4-rxopt`)
+
+Implemented and hardware-verified five targeted fixes on top of the `page_pool`
+7.4-rc7 kernel (`linux/` tree, built in `/tmp/opencode/linux-7.4-build`,
+packaged as `buildroot/output/images/ix2-200/uImage.7.4-rxopt` and active as
+`uImage`):
+
+1. **Skip redundant post-DMA L2 invalidation on non-speculating Feroceon**
+   (`arch/arm/include/asm/outercache.h`, `arch/arm/mm/cache-feroceon-l2.c`,
+   `arch/arm/mm/dma-mapping.c`): `feroceon_l2_init()` sets
+   `outer_cache.non_speculating = true` (after `disable_l2_prefetch()`), so
+   `arch_sync_dma_for_cpu()` skips redundant `outer_inv_range()` and the no-op
+   L1 `dmac_unmap_area` walk (preserving `PG_dcache_clean` marking for
+   page-sized transfers). Also raised `MAX_RANGE_SIZE` in `cache-feroceon-l2.c`
+   from 1024 to 4096 (page limit) to cut range-op loop/IRQ-mask iterations 4×
+   on 32 KiB `page_pool` recycles.
+2. **Convert `mv643xx_eth` RX to `napi_gro_frags()`**
+   (`drivers/net/ethernet/marvell/mv643xx_eth.c`): attaches `page_pool`
+   fragments directly to `napi_get_frags()` so merged TCP segments reuse
+   `napi->skb` (eliminating per-packet `sk_buff`/`skb_shared_info` zeroing and
+   `eth_type_trans()`), shrinks MTU 1500 `rx_frag_size` from 2048 B to 1632 B
+   (20 packets per 32 KiB page with ≥88 B tail padding for `pld` safety),
+   adds packet-header `prefetch()`, skips the empty `page_pool_dma_sync_for_cpu`
+   call when `outer_cache.non_speculating` is true, and uses 128 B SDMA bursts
+   (`RX_BURST_SIZE_16_64BIT | TX_BURST_SIZE_16_64BIT`).
+3. **UP non-preempt lockless fast path in `uaccess_with_memcpy.c`**
+   (`arch/arm/lib/uaccess_with_memcpy.c`): under
+   `!CONFIG_SMP && !CONFIG_PREEMPTION && !CONFIG_HIGHMEM`, verifies the user
+   PTE via `pte_offset_kernel()` without per-fragment `mmap_read_lock()` /
+   `pte_offset_map_lock()`, falling back to `__put_user()` for missing or
+   read-only pages.
+4. **Trim kernel preemption, tracing, and hardening overhead** in the 7.4
+   `.config`: `CONFIG_PREEMPT_VOLUNTARY=y` (disabling `CONFIG_PREEMPT_RCU` and
+   `CONFIG_PREEMPTION`), `CONFIG_FTRACE=n` (removing `push {lr}; mcount`
+   prologues), `CONFIG_SCHEDSTATS=n`, `CONFIG_SCHED_DEBUG=n`; Stage B further
+   tested `CONFIG_ARM_PAN=n` (removing CP15 DACR `mrc`/`mcr` stalls in
+   `uaccess_with_memcpy` and syscall/IRQ entry) and `CONFIG_STACKPROTECTOR=n`
+   (keeping `CONFIG_PERF_EVENTS=y`, `CONFIG_KALLSYMS_ALL=y`,
+   `CONFIG_LEDS_TRIGGER_NETDEV=y`).
+5. **Pipelined 64-bit RX descriptor reads and 1-packet-ahead header prefetch**
+   (`drivers/net/ethernet/marvell/mv643xx_eth.c`): reads `cmd_sts` + `byte_cnt`
+   in a single `ldrd` (`READ_ONCE(*(const u64 *)rx_desc)`), hoists per-poll
+   `stats->rx_packets`/`rx_bytes` and `work_rx_refill` updates out of the
+   per-packet loop, and prefetches the next packet's two 32-byte header cache
+   lines only after verifying `!(next_cmd_sts & BUFFER_OWNED_BY_DMA)`.
+6. **Tested and reverted:** increasing `pld` prefetch lookahead in
+   `arch/arm/lib/copy_template.S` from 124 B to 252 B slightly regressed RX
+   (894 vs 899 Mbit/s avg) and was reverted; smaller `iperf3` buffers (`-l 32K`
+   753 Mbit/s, `-l 16K` 689 Mbit/s) also regressed due to higher syscall rate.
+
+Hardware results (MTU 1500, 3 × 10 s runs, middle run profiled with
+`perf record -e cpu-clock -a -F 99`, reports in
+`/tmp/opencode/iperf_perf_reports_rxopt{1,2,A,B}/`):
+
+| Test | `page_pool` baseline | Stage 1 (DMA/L2 + `napi_gro_frags` + config) | Stage 2 (+ UP `uaccess` + sync skip) | Final (`uImage.7.4-rxopt`, + pipelined `ldrd` + `ARM_PAN=n` + `STACKPROTECTOR=n`) | Final + `tcp_timestamps=0` |
+|---|---:|---:|---:|---:|---:|
+| RX normal (host -> board) | 737 Mbit/s (745, 719*, 748) | 856 Mbit/s (871, 844*, 852) | 899 Mbit/s (906, 892*, 899) | **906 Mbit/s** (915, 900*, 903; 0 retr) | **924 Mbit/s** (925, 924, 924; 0 retr) |
+| RX `-P 4` | 605 Mbit/s (6.18 baseline) | 801 Mbit/s | 827 Mbit/s | — | **844 Mbit/s** |
+| RX GRO off | 557 Mbit/s (6.18 baseline) | — | 673 Mbit/s | — | — |
+| RX `--skip-rx-copy` | 915 Mbit/s (915, 915, 914) | 931 Mbit/s (932, 931*, 931) | 932 Mbit/s (933, 931*, 933) | **933 Mbit/s** (932, 933*, 933) | — |
+| TX normal (board -> host) | 917 Mbit/s (927, 905, 920) | 934 Mbit/s (935, 933, 933) | 933 Mbit/s (932, 934, 933) | **936 Mbit/s** (936, 936, 935; 0 retr) | — |
+
+Perf symbols on final `uImage.7.4-rxopt`:
+- **RX normal (900 Mbit/s profiled):** `memcpy` **47.3%** (~52.0% of active
+  CPU), `cpuidle_enter_state` 9.2% (1 s recording tail),
+  `feroceon_l2_inv_range` 4.0% (down from 7.9%), `mv643xx_eth_poll` **2.8%**
+  (down from 3.8%), GRO ~9.5%, `__skb_datagram_iter` 2.1%,
+  `arch_sync_dma_for_device` 1.9%, `__copy_to_user_memcpy` 1.4%
+  (`pin_page_for_write`, `down_read`, `pte_offset_map_lock`, `__rcu_read_*`,
+  `arch_sync_dma_for_cpu` all eliminated), `handle_softirqs` 1.3%, `memset`
+  0.6% (down from 2.1%).
+- **RX `--skip-rx-copy` (933 Mbit/s profiled):** `cpuidle_enter_state`
+  **30.4%** (up from 19.6%), `feroceon_l2_inv_range` **3.5%** (down from
+  11.5%), `memset` 1.2% (down from 4.2%).
+
+Integrity and stability checks on final `uImage.7.4-rxopt`:
+- 64 MiB random TCP RX SHA-256 verification: exact match.
+- 64 MiB SATA SSD write → `sync` → `drop_caches` → read SHA-256 verification:
+  exact match (`SATA_DMA_OK`).
+- `eth1` MTU 1500 → 9000 → 1500 transition and GRO off/on toggle: clean,
+  0 `rx_errors`/`rx_dropped`/`rx_overrun`, `softnet_stat` `time_squeeze` = 0,
+  no kernel warnings.
+
+#### `rust-restic-rest` on `uImage.7.4-rxopt`: direct vs WireGuard
+
+Tested `rust-restic-rest` on the current `uImage.7.4-rxopt` kernel
+(`7.4.0-rc7 #17`, ext4 on `/dev/sda1`) with the 1.019 GiB dataset
+(1 GiB random file + 5,000 small files), `restic 0.20.0`, fresh repository
+per run, `--no-verify-upload`, and restored data verified with `cmp`/`diff`.
+WireGuard tunnel: host `10.200.0.1` to board `10.200.0.2`, MTU 1420.
+All times in seconds; restore is the zero-copy splice path.
+
+| Path | Upload mode | Init | Backup | Backup rate | Restore | Restore rate |
+|---|---|---:|---:|---:|---:|---:|
+| Direct GbE | buffered splice | 3.12 | 23.08 | **45.2 MiB/s** | 10.80 | **96.6 MiB/s** |
+| Direct GbE | O_DIRECT 4096 | 3.19 | 16.31 | **64.0 MiB/s** | 10.79 | **96.7 MiB/s** |
+| WireGuard | buffered splice | 3.15 | 150.01 | **6.96 MiB/s** | 105.11 | **9.93 MiB/s** |
+| WireGuard | O_DIRECT 4096 | 3.07 | 111.25 | **9.38 MiB/s** | 102.54 | **10.18 MiB/s** |
+
+The WireGuard tunnel cuts backup to 15% and restore to 10% of direct
+throughput. On the tunnel, O_DIRECT upload is 35% faster than buffered
+splice (9.38 vs 6.96 MiB/s), and restore reaches ~10.2 MiB/s, close to the
+~9.6 MiB/s (80.5 Mbit/s) raw kernel WireGuard ceiling. Relative to the
+earlier rest-server WireGuard results, `rust-restic-rest` improves
+no-verify backup from 5.89 to 6.96 MiB/s (buffered) or 9.38 MiB/s
+(O_DIRECT) and restore from 7.38 to ~10 MiB/s. Interface counters after
+the tests showed 0 RX errors/dropped/overrun and no kernel warnings.
+
+#### WireGuard + `rust-restic-rest` optimizations (`uImage.7.4-wgopt`, 7.4-rc7 `#19`)
+
+Profiled raw WireGuard `iperf3` and `rust-restic-rest` over WireGuard with
+`perf record -e cpu-clock -a -F 99` (reports in `/tmp/opencode/wg_prof_{base,wg1,wg2,wg3}/`),
+revealing five major bottlenecks on the single-core ARMv5TE Feroceon:
+
+1. **4.35M kernel alignment traps (`do_alignment` ~1.1% CPU):**
+   `struct message_data` puts `__le64 counter` at offset 8 inside 4-byte-aligned
+   `skb->data`, causing GCC to emit faulting `ldrd`/`strd` instructions on every
+   RX/TX packet (`decrypt_packet+0x9c`). Fixed with `get_unaligned_le64()` /
+   `put_unaligned_le64()`.
+2. **ARMv5TE ChaCha20 & Poly1305 assembly (`chacha_doarm` 36–38%, `poly1305_blocks_arm` 7–14%):**
+   - `lib/crypto/arm/poly1305-armv4.pl` used 16 `ldrb` + 12 `orr` per 16-byte block
+     on `__ARM_ARCH__ < 7` even for 4-byte-aligned buffers. Added a 4-byte-aligned
+     fast loop using `ldmia lr!, {r0-r3}`, `pld [lr, #64]`, and `ldrd` on ARMv5TE
+     (cutting Poly1305 per-byte time >2×, reaching the ~5.3 c/B hardware multiplier floor).
+   - `lib/crypto/arm/chacha-scalar-core.S` only enabled `ldrd`/`strd` for
+     `__LINUX_ARM_ARCH__ >= 6`. Enabled `ldrd`/`strd` for 8-byte-aligned `sp`-relative
+     spills/reloads on ARMv5TE (keeping safe `ldr` for `state`) plus `pld [r12, #64/#96]`
+     lookahead (microbenchmarked on board: 39.52 → 41.52 MiB/s, 22.97 c/B).
+   - `lib/crypto/chacha20poly1305.c`: guarded empty-AD `poly1305_update` calls in
+     linear encrypt/decrypt.
+3. **Per-packet `skb_cow_data` copy + 400 B stack `memset` + `sg_miter`:**
+   - Moved `struct scatterlist sg[MAX_SKB_FRAGS + 8]` into `noinline` slowpaths in
+     `drivers/net/wireguard/{receive.c,send.c}`, disabled `CONFIG_INIT_STACK_ALL_ZERO`
+     (`CONFIG_INIT_STACK_NONE=y`), skipped zero-length padding `memset` on TX, and added
+     direct `chacha20poly1305_{encrypt,decrypt}` fast paths for linear skbs and uncloned
+     single-frag `pp_recycle` RX skbs from `mv643xx_eth` `napi_gro_frags()` (avoiding
+     `skb_cow_data`'s per-packet `kmalloc` + 1436 B `memcpy` + `kfree`).
+4. **WireGuard single-core (`!CONFIG_SMP`) workqueue & threaded-NAPI thrashing:**
+   Baseline backup spent 70.7% in `kworker/*` + 11.3% in `napi/wg0-0` (`finish_task_switch`
+   3.8%), and restore thrashed across 5 `kworker` threads + `napi/wg0-0` + `kthreadd`.
+   - `drivers/net/wireguard/device.c`: gate `netif_threaded_enable(dev)` on `CONFIG_SMP`.
+   - `drivers/net/wireguard/receive.c`: on `!CONFIG_SMP`, enqueue straight to `peer->rx_queue`
+     and decrypt inline in softirq `wg_packet_rx_poll()` (bypassing `decrypt_queue` and `kworker`).
+   - `drivers/net/wireguard/send.c`: on `!CONFIG_SMP`, encrypt, reset, and transmit each skb
+     inline in `wg_packet_create_data()` so packets stay L1-hot into `mv643xx_eth_xmit()` and
+     overlap TX DMA with encryption of subsequent GSO segments.
+   - `arch/arm/lib/csumpartialcopygeneric.S`: added `pld [src, #64]` and 32-byte unrolled
+     aligned loop for `csum_partial_copy_nocheck` (inner TCP checksumming during `skb_gso_segment`).
+5. **`rust-restic-rest` optimizations (`src/uring.rs`, `src/server.rs`):**
+   - Combined `submit_and_wait` from two `io_uring_enter` syscalls into a single
+     `enter(1, 1, IORING_ENTER_GETEVENTS)` call and added `SPLICE_F_MORE` for multi-chunk sends.
+   - Cached the 1 MiB `O_DIRECT` `AlignedBuf` per connection (avoiding per-upload
+     `posix_memalign` + 1 MiB zero-fill + `munmap`).
+   - Sent large-file HTTP headers with `MSG_MORE`, added `POSIX_FADV_SEQUENTIAL` /
+     `POSIX_FADV_DONTNEED` hints on large reads, and batched buffered splice uploads
+     to 256 KiB in the pipe before writing to ext4.
+
+Incremental 256 MiB & raw WireGuard `iperf3` progression (MTU 1420):
+
+| Stage | WG `iperf3` RX | WG `iperf3` TX | WG ping min | 256 MiB O_DIRECT Backup | 256 MiB O_DIRECT Restore | Align traps |
+|---|---:|---:|---:|---:|---:|---:|
+| Baseline (`#17 rxopt`) | 91.6 Mbit/s | 85.8 Mbit/s | 0.94 ms | 8.89 MiB/s (28.80 s) | 9.81 MiB/s (26.09 s) | 4,346,972 |
+| Stage 1 (`#18 wg1`: crypto + align + linear/pp_recycle + `INIT_STACK_NONE`) | 127 Mbit/s | 102 Mbit/s | 0.94 ms | 12.32 MiB/s (20.78 s) | 11.35 MiB/s (22.56 s) | **0** |
+| Stage 2 (`#19 wg2`: + UP WireGuard fast path + `csum_partial_copy` `pld`) | **137 Mbit/s** | **116 Mbit/s** | **0.60 ms** | 14.03 MiB/s (18.25 s) | 13.42 MiB/s (19.08 s) | **0** |
+| Stage 3 (`#19 wgopt` + optimized `rust-restic-rest`) | 136 Mbit/s (0 retr) | 115 Mbit/s (0 retr) | 0.60 ms | **14.57 MiB/s (17.57 s)** | **13.50 MiB/s (18.97 s)** | **0** |
+
+Full 1.019 GiB (`1043.5 MiB` `dataset1g`, `--no-verify-upload`, ext4 `/dev/sda1`,
+all modes `cmp`/`diff` verified OK, 0 alignment traps, 0 `eth1` RX errors/drops/overruns,
+0 kernel warnings):
+
+| Path | Upload mode | Baseline Backup | Optimized Backup | Gain | Baseline Restore | Optimized Restore | Gain |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Direct GbE | buffered splice | 45.2 MiB/s (23.08 s) | **47.43 MiB/s (22.00 s)** | +4.9% | 96.6 MiB/s (10.80 s) | **99.57 MiB/s (10.48 s)** | +3.1% |
+| Direct GbE | O_DIRECT 4096 | 64.0 MiB/s (16.31 s) | **66.42 MiB/s (15.71 s)** | +3.8% | 96.7 MiB/s (10.79 s) | **97.98 MiB/s (10.65 s)** | +1.3% |
+| **WireGuard** | **buffered splice** | 6.96 MiB/s (150.01 s) | **14.23 MiB/s (73.32 s)** | **+104.5%** | 9.93 MiB/s (105.11 s) | **13.77 MiB/s (75.80 s)** | **+38.7%** |
+| **WireGuard** | **O_DIRECT 4096** | 9.38 MiB/s (111.25 s) | **15.35 MiB/s (67.96 s)** | **+63.6%** | 10.18 MiB/s (102.54 s) | **14.09 MiB/s (74.06 s)** | **+38.4%** |
+
+On `uImage.7.4-wgopt`, `chacha_doarm` + `poly1305_blocks_arm` now account for
+~50–60% of total CPU during WireGuard transfers (Poly1305 at the ~5.3 c/B
+hardware multiplier floor; the 22.97 c/B ChaCha20 "floor" was later found not
+to be the true Feroceon limit — see explicit-rotate section below), with
+`wg-crypt` kworkers, `napi/wg0-0`, `finish_task_switch`, and `do_alignment`
+eliminated from the hot path. At this stage the active TFTP image was
+`buildroot/output/images/ix2-200/uImage` (copy of `uImage.7.4-wgopt`, 4.78 MiB).
+
+#### ChaCha20 explicit rotates on ARMv5TE (`uImage.7.4-chacharot`, 7.4-rc7 `#31`)
+
+Microbenchmarked the exact in-kernel WireGuard primitives with a small kernel
+module calling `chacha20_crypt`, `poly1305_*`, `chacha20poly1305_encrypt/decrypt`,
+`blake2s_*`, and `curve25519*` directly (pinned to `performance` governor at
+1.0 GHz, 250 ms per point). ALU probes showed the key Feroceon `88FR131`
+property: an `add`/`eor` with a shifted-register operand costs **2 cycles**,
+while an explicit rotate (`mov/ror r, r, #n`) costs **1 cycle**.
+
+The existing `chacha-scalar-core.S` kept rows `b`/`d` in rotated representation
+to fold rotates into every ALU op (636 shifted ALU ops per 64-byte block).
+That is optimal on cores where shifted operands are free, but on ARMv5TE it
+made ChaCha20 take 22.9–23.8 c/B. In commit `c65a737de4b6`, ARMv5
+(`__LINUX_ARM_ARCH__ < 6`) now uses canonical state with explicit `ror`
+instructions instead (ARMv6+ retains the original implicit-rotate form).
+RFC 8439 ChaCha20 block and HChaCha20 test vectors both PASS in the kernel.
+
+Kernel crypto microbenchmark (`/tmp/opencode/wgbench_result.txt` vs
+`/tmp/opencode/wgbench_result_chacharot.txt`):
+
+| Primitive | Size | Old c/B | New c/B | Old MiB/s | New MiB/s | Throughput gain |
+|---|---:|---:|---:|---:|---:|---:|
+| ChaCha20 | 1024 B | 22.97 | **18.00** | 41.52 | **52.99** | +27.6% |
+| ChaCha20 | 1420 B | 23.78 | **18.62** | 40.10 | **51.21** | +27.7% |
+| ChaCha20 | 4096 B | 22.88 | **17.90** | 41.68 | **53.27** | +27.8% |
+| ChaCha20 | 16384 B | 22.96 | **17.97** | 41.54 | **53.06** | +27.8% |
+| Poly1305 | 1420 B | 5.31 | 5.33 | 179.54 | 179.04 | unchanged |
+| ChaCha20-Poly1305 enc | 1420 B | 30.61 | **25.24** | 31.15 | **37.79** | +21.3% |
+| ChaCha20-Poly1305 dec | 1420 B | 30.64 | **25.23** | 31.12 | **37.79** | +21.4% |
+| ChaCha20-Poly1305 enc | 4096 B | 28.19 | **23.14** | 33.83 | **41.21** | +21.8% |
+| ChaCha20-Poly1305 enc | 16384 B | 27.85 | **22.83** | 34.24 | **41.77** | +22.0% |
+
+At MTU 1420, AEAD encrypt/decrypt dropped from **43.47 / 43.51 µs** per packet
+to **35.83 / 35.83 µs**; the crypto-only one-way ceiling rose from ~261 to
+~317 Mbit/s. BLAKE2s and Curve25519 are unchanged (Curve25519 generic fiat32:
+2.245 ms/op, ~4.5 ms initiator / ~6.7 ms responder handshake CPU cost;
+BLAKE2s-256 148 B: 6.75 µs, large-buffer ~32 c/B).
+
+Raw WireGuard `iperf3` over MTU 1420 (baseline `#30` vs new `#31`, 10 s,
+same host/board setup, profiles in `/tmp/opencode/wg_prof_{base,chacharot}/`):
+
+| Direction | Metric | Baseline `#30` | New `#31` | Gain |
+|---|---|---:|---:|---:|
+| host -> board (RX) | iperf3 | 137 Mbit/s sender / 136 receiver | **152 / 150 Mbit/s** | **~+10%** |
+| host -> board | `wg0` RX packets/10s | 124,418 | **137,340** | +10.4% |
+| board -> host (TX) | iperf3 | 114 Mbit/s | **125 Mbit/s** | +9.6% |
+| board -> host | `wg0` TX packets/10s | 104,753 | **114,449** | +9.3% |
+| RX | CPU busy | 90.2% | 90.8% | — |
+| TX | CPU busy | 91.2% | 91.2% | — |
+
+`perf record -e cpu-clock -a -F 99`:
+
+| Direction | Symbol | Baseline `#30` | New `#31` |
+|---|---|---:|---:|
+| RX | `chacha_doarm` | 47.76% | **41.77%** |
+| RX | `poly1305_blocks_arm` | 9.75% | 11.09% |
+| RX | `memcpy` | 8.86% | 10.08% |
+| TX | `chacha_doarm` | 46.52% | **39.91%** |
+| TX | `poly1305_blocks_arm` | 8.18% | 8.41% |
+| TX | `csum_partial_copy_nocheck` | 7.06% | 8.18% |
+| TX | `arm_copy_from_user` | 6.28% | 6.39% |
+
+With crypto faster, the same ~90–91% CPU busy time buys ~10% more packets/s;
+the remaining time is now dominated by non-crypto stack work (`memcpy`, GRO,
+checksums, copies). Active TFTP image:
+`buildroot/output/images/ix2-200/uImage` (copy of `uImage.7.4-chacharot`).
+
+#### Marvell CESA hardware offload: OpenSSL, TLS, and IPsec (CPU vs CESA vs kTLS)
+
+Tested on `7.4-rc7` (`uImage.7.4-ipsec2` with `XFRM_USER`/`INET_ESP`/`CRYPTO_SEQIV`/
+`CRYPTO_ECHAINIV` enabled and `AF_ALG_CRYPTOAPI_MASK` temporarily cleared to `0` for
+userspace `AF_ALG` benchmarking; reverted afterward). Also discovered and fixed a
+`DMA_BIDIRECTIONAL` L2 cache coherency bug in `arch/arm/mm/dma-mapping.c`
+(`arch_sync_dma_for_cpu()` must only skip post-DMA invalidation for `DMA_FROM_DEVICE`,
+not `DMA_BIDIRECTIONAL`, since `arch_sync_dma_for_device()` only cleans L2 for
+bidirectional mappings such as CESA in-place encryption).
+
+**Why stock userspace OpenSSL cannot use CESA on mainline Linux 7.4:**
+1. **Hardware limits:** Kirkwood 88F6281 CESA v1 registers `cbc(aes)` / `ecb(aes)`
+   (`mv-cbc-aes`, priority 300), DES/3DES, and MD5/SHA-1/HMAC-SHA1 (`mv-hmac-sha1`,
+   priority 0). It has **no AES-CTR, AES-GCM, AES-CCM, ChaCha20, or SHA-256**.
+2. **Mainline Linux 7.4 `AF_ALG` blocks hardware drivers:** `include/crypto/if_alg.h`
+   defines `AF_ALG_CRYPTOAPI_MASK = (CRYPTO_ALG_ASYNC | CRYPTO_ALG_ALLOCATES_MEMORY |
+   CRYPTO_ALG_KERN_DRIVER_ONLY)`, filtering out every `marvell-cesa` driver even when
+   `AF_ALG` is enabled.
+3. **OpenSSL 3.6.2 on musl:** Buildroot compiles OpenSSL 3.6.2 with `no-engine` and
+   `-DOPENSSL_NO_ASYNC` (musl lacks `ucontext`), so legacy `afalg`/`devcrypto` engines
+   are absent, and OpenSSL 3 ships no upstream `AF_ALG` provider.
+4. **TLS 1.3 & kTLS:** Both require AEAD ciphers (AES-GCM/CCM/ChaCha20-Poly1305); CBC
+   is forbidden in TLS 1.3 and unsupported by Linux kTLS.
+
+**Raw OpenSSL 3 EVP throughput (custom `AF_ALG` CESA provider `cesa.so` with `AF_ALG_CRYPTOAPI_MASK=0`):**
+
+| Algorithm & Backend | 1 KiB | 4 KiB | 16 KiB | 64 KiB |
+|---|---:|---:|---:|---:|
+| EVP AES-128-CBC CPU (`default`) | 14.20 MB/s | 14.47 MB/s | 14.17 MB/s | 14.17 MB/s |
+| **EVP AES-128-CBC CESA (`cesa` AF_ALG)** | 8.33 MB/s | **17.98 MB/s** | **27.70 MB/s (1.95×)** | **31.90 MB/s (2.25×)** |
+| EVP AES-256-CBC CPU (`default`) | 10.72 MB/s | 10.88 MB/s | 10.70 MB/s | 10.71 MB/s |
+| **EVP AES-256-CBC CESA (`cesa` AF_ALG)** | 7.27 MB/s | **17.64 MB/s** | **21.06 MB/s (1.97×)** | **27.17 MB/s (2.54×)** |
+| OpenSSL `AES-128-GCM` CPU | 7.48 MB/s | — | 7.87 MB/s | — |
+| OpenSSL `ChaCha20-Poly1305` CPU | 30.93 MB/s | — | 31.21 MB/s | — |
+
+**TLS throughput over GbE (16 KiB records, 8 s per direction, `perf` reports in `/tmp/opencode/tls_prof/`):**
+
+| Protocol / Cipher / Backend | RX (host → board) | TX (board → host) | CESA IRQs (RX / TX) |
+|---|---:|---:|---:|
+| TLS 1.2 `ECDHE-ECDSA-AES128-SHA` (CPU) | 7.0 MiB/s (58.7 Mbit/s) | 7.1 MiB/s (59.1 Mbit/s) | 0 / 0 |
+| TLS 1.2 `ECDHE-ECDSA-AES128-SHA` (CESA `AF_ALG`) | **8.7 MiB/s (73.2 Mbit/s)** (+25%) | **8.5 MiB/s (70.8 Mbit/s)** (+20%) | 4,562 / 4,330 |
+| TLS 1.3 `TLS_AES_128_GCM_SHA256` (CPU) | 6.0 MiB/s (50.1 Mbit/s) | 6.3 MiB/s (52.6 Mbit/s) | 0 / 0 |
+| TLS 1.3 `TLS_AES_128_GCM_SHA256` (kTLS) | 4.0 MiB/s (33.1 Mbit/s) | 4.1 MiB/s (34.0 Mbit/s) | 0 / 0 |
+| **TLS 1.3 `TLS_CHACHA20_POLY1305_SHA256` (CPU)** | **16.0 MiB/s (133.9 Mbit/s)** | **18.1 MiB/s (151.9 Mbit/s)** | 0 / 0 |
+| TLS 1.3 `TLS_CHACHA20_POLY1305_SHA256` (kTLS) | 13.2 MiB/s (110.4 Mbit/s) | 14.5 MiB/s (121.4 Mbit/s) | 0 / 0 |
+
+**IPsec ESP transport mode over GbE (10 s `iperf3`, `perf` reports in `/tmp/opencode/ipsec_prof/`):**
+
+| Tunnel / Cipher / Backend | RX (host → board) | TX (board → host) | Ping min RTT | CESA IRQs (RX / TX) |
+|---|---:|---:|---:|---:|
+| IPsec AES-128-CBC + HMAC-SHA1 (CPU, CESA unbound) | 48.0 Mbit/s | 37.4 Mbit/s | 0.453 ms | 0 / 0 |
+| IPsec AES-128-CBC (CESA) + HMAC-SHA1 (CPU) | **80.1 Mbit/s** (+67%) | **45.2 Mbit/s** (+21%) | 0.856 ms | 7,870 / 34,766 |
+| IPsec AES-128-GCM (CPU) | 29.0 Mbit/s | 25.3 Mbit/s | 0.407 ms | 0 / 0 |
+| IPsec ChaCha20-Poly1305 (CPU) | 97.4 Mbit/s | 61.8 Mbit/s | 0.455 ms | 0 / 0 |
+| **WireGuard ChaCha20-Poly1305 (CPU, `wgopt`)** | **137 Mbit/s** | **116 Mbit/s** | **0.600 ms** | 0 / 0 |
+
+**Profiling summary:**
+- **CESA TLS 1.2 RX (73.2 Mbit/s):** AES-CBC is completely offloaded, leaving
+  `cpuidle_enter_state` 13.1% (synchronous wait per 16 KiB record), userspace SHA-1
+  HMAC (~25–30%), and `AF_ALG` copy/DMA/switch overhead (`memcpy` 4.0%,
+  `arm_copy_from_user` 2.5%, `finish_task_switch` 2.5%, `mv_cesa_dma_*` 2.0%, L1/L2
+  cache sync 2.3%).
+- **CESA IPsec RX (80.1 Mbit/s):** AES-CBC (`__aes_arm_decrypt` 40.5% on CPU) drops
+  to 0%, leaving CPU `sha1_block_data_order` 31.1%, `cpuidle_enter_state` 11.8%
+  (1,323 TCP retrs under queue pressure; TDMA chained ~9 pkts/IRQ = 7,870 IRQs),
+  `memcpy` 4.3%, `csum_partial` 4.0%, `mv_cesa_*` + `dma_pool_alloc` 3.0%.
+- **CESA IPsec TX (45.2 Mbit/s):** `sha1_block_data_order` 22.7%, `finish_task_switch`
+  8.9% (34,766 IRQs = 1 IRQ/packet async callback + `xfrm_trans_queue_net` 1.7% +
+  `mv_cesa_*` 3.3% + `dma_pool_alloc` 1.4%), `cpuidle_enter_state` 3.7%.
+- **Conclusion (stock mainline CESA):** Stock CESA provides a modest speedup over CPU
+  for legacy AES-CBC (+20–25% TLS 1.2, +67% IPsec RX / +21% IPsec TX), but CPU
+  ChaCha20-Poly1305 wins in both TLS 1.3 (134–152 Mbit/s) and WireGuard (137/116 Mbit/s).
+
+#### Marvell CESA driver & IPsec optimizations (`uImage.7.4-cesaopt`, 7.4-rc7 `#25`–`#26`)
+
+Comparing mainline `drivers/crypto/marvell/cesa/` against the 88F6281 Functional
+Specifications (`tclk` = `crypto` = 200 MHz, single 20-cycle/block non-pipelined AES
+core, single 2 KiB SRAM, serial TDMA→AES→TDMA ceiling ~38–48 MB/s) and the Marvell
+Feroceon SDK revealed seven major driver bottlenecks, all implemented and verified on
+real hardware (`drivers/crypto/marvell/cesa/{cesa.h,cesa.c,tdma.c,cipher.c,hash.c,aead.c}`,
+`net/xfrm/xfrm_input.c`):
+
+1. **Native single-pass hardware `authenc(hmac(sha1),cbc(aes))` (`aead.c`, priority 4000):**
+   Uses 88F6281 `CRYPTO_THEN_MAC` (encrypt) and `MAC_THEN_CRYPTO` (decrypt) in one
+   SRAM/TDMA pass with a compact 128 B `op_ctx` layout (`desc` `0x00`, AES key `0x20`,
+   IV `0x40`, HMAC inner/outer IV `0x50`/`0x68`, HW digest `0x80`, data `0xa0..0x7ff` =
+   1888 B unfragmented / 1856 B chunks up to 65535 B), pre-built per-SA templates via
+   `hmac_sha1_preparekey()`, and `CRYPTO_ALG_NEED_FALLBACK` for unaligned/edge cases.
+   Eliminates software `sha1_block_data_order` completely (previously 31.1% RX / 22.7% TX CPU).
+2. **Hard IRQ + immediate engine rearm + `HI_SOFTIRQ` tasklet (`cesa.c`):**
+   Replaced `devm_request_threaded_irq()` (`irq/40-f1030000` kthread) with a hard IRQ
+   handler that harvests completed chains into a lock-light `done_ring`, kicks the next
+   queued TDMA chain immediately before leaving IRQ, and runs cleanup/callbacks in
+   `tasklet_hi_schedule()`. Also skipped Orion-only `CESA_SA_FPGA_INT_STATUS` writes on
+   TDMA SoCs.
+3. **TDMA Outstanding Read Enable (`CESA_TDMA_OUT_RD_EN`, `0x30840` bit 4) + single-init MMIO (`tdma.c`):**
+   Enabled 2 outstanding MBus reads (as in Marvell SDK for Kirkwood) and cached
+   `CESA_TDMA_CONTROL` / `CESA_SA_CFG` configuration once instead of 6 MMIO accesses per kick.
+4. **Pre-allocated cached descriptor/op pools + 384 B contiguous `mv_cesa_fast_slot` (`cesa.c`, `tdma.c`, `aead.c`, `cipher.c`):**
+   Replaced per-chunk uncached `dma_pool_zalloc`/`free` with O(1) cached freelists and a
+   contiguous 384 B fast slot (`op_ctx` + 8 TDMA descriptors) for single-chunk IPsec and
+   ≤1920 B cipher requests (1 alloc, 1 `dma_sync_single_for_device(..., DMA_BIDIRECTIONAL)`
+   for Feroceon L1 clean+invalidate, 1 free). Bumped engine queue depth 128 → 256.
+5. **Trimmed redundant `skcipher` TDMA transfers (`cipher.c`):**
+   Shrank chunk-0 `op_ctx` DMA from 128 B → 80 B (`CESA_SA_SKCIPHER_OP_SIZE`), skipped
+   identical-length middle-chunk `TDMA_OP` descriptors (34 → 2 ops per 64 KiB), and
+   removed the 128 B SRAM→DRAM IV readback DMA (`mv_cesa_dma_add_result_op`), reading the
+   CBC next-IV from ciphertext instead.
+6. **Softirq BH reinjection for async IPsec (`net/xfrm/xfrm_input.c`):**
+   Switched `xfrm_trans_queue_net()` from `schedule_work()` (`system_wq` kworker) to
+   `queue_work(system_bh_wq, ...)` so async decrypted TCP ACKs avoid 34k kworker context
+   switches on single-core ARMv5TE.
+
+**Raw `AF_ALG` verification & throughput (bit-exact vs OpenSSL; `AF_ALG` bypass reverted after benchmark):**
+
+| Algorithm & Backend | 1 KiB | 4 KiB | 16 KiB | 64 KiB |
+|---|---:|---:|---:|---:|
+| EVP AES-128-CBC CESA (baseline `#21`) | 8.33 MB/s | 17.98 MB/s | 27.70 MB/s | 31.90 MB/s |
+| **EVP AES-128-CBC CESA (optimized `#26`)** | **9.92 MB/s (+19%)** | **22.56 MB/s (+26%)** | **32.82 MB/s (+19%)** | **34.75 MB/s (+9%)** |
+| EVP AES-256-CBC CESA (baseline `#21`) | 7.27 MB/s | 17.64 MB/s | 21.06 MB/s | 27.17 MB/s |
+| **EVP AES-256-CBC CESA (optimized `#26`)** | **9.40 MB/s (+29%)** | **21.20 MB/s (+20%)** | **28.23 MB/s (+34%)** | **34.06 MB/s (+25%)** |
+| `authenc(hmac(sha1),cbc(aes))` 2-pass (`ad=8` fallback ≥4K) | — | 9.66 MB/s | 9.66 MB/s | 10.41 MB/s |
+| **`authenc(hmac(sha1),cbc(aes))` CESA 1-pass HW** | **8.62 MB/s** (1440 B: **11.11 MB/s**) | **16.88 MB/s (+75%)** | **21.74 MB/s (2.25×)** | **26.04 MB/s (2.50×)** |
+
+**IPsec ESP transport mode over GbE (10 s `iperf3`, `perf` reports in `/tmp/opencode/ipsec_prof_opt2/`):**
+
+| Stage / Cipher / Backend | RX (host → board) | TX (board → host) | RX TCP Retr | Ping min RTT |
+|---|---:|---:|---:|---:|
+| IPsec AES-128-CBC + HMAC-SHA1 (CPU) | 47.9 Mbit/s | 37.9 Mbit/s | 0 | 0.341 ms |
+| IPsec AES-128-CBC + HMAC-SHA1 (CESA baseline `#21`) | 80.1 Mbit/s | 45.2 Mbit/s | 1,323 | 0.856 ms |
+| IPsec AES-128-CBC + HMAC-SHA1 (CESA opt Round 1 `#25`) | 176 Mbit/s | 73.3 Mbit/s | 1,347 | **0.470 ms** |
+| **IPsec AES-128-CBC + HMAC-SHA1 (CESA opt Round 2 `#26`)** | **179–181 Mbit/s (+124%)** | **83.0–83.1 Mbit/s (+84%)** | **0** | 0.535 ms |
+| WireGuard ChaCha20-Poly1305 (CPU, `wgopt` reference) | 137 Mbit/s | 116 Mbit/s | 0 | 0.600 ms |
+
+- **TLS 1.2 `ECDHE-ECDSA-AES128-SHA` (CESA `AF_ALG`, 16 KiB records):** RX 73.2 → **75.2 Mbit/s**,
+  TX 70.8 → **77.6 Mbit/s** (+9.6% on `#25`; `mv_cesa_*` dropped completely below 0.8% in `perf`,
+  leaving userspace OpenSSL SHA-1 and synchronous 1-record `cpuidle` 12.7–13.0% as the bottleneck).
+- **Optimized IPsec `perf` summary (`#26`):** `sha1_block_data_order` (31.1% RX / 22.7% TX) and
+  `dma_pool_alloc` dropped to **0%**; IPsec TX `finish_task_switch` dropped **8.87% → 0.67%** (-13×);
+  total `mv_cesa_*` CPU is only **5.0%** at 181 Mbit/s RX and **3.3%** at 83.1 Mbit/s TX.
+  With hardware single-pass `authenc`, **CESA IPsec RX (181 Mbit/s, 0 retr) is now 3.74× CPU AES-CBC
+  and 32% faster than optimized WireGuard (137 Mbit/s)**.
+
+#### `rust-restic-rest` backup: direct vs WireGuard vs IPsec/CESA (`7.4-rc7 #26`)
+
+Measured on the current `7.4-rc7 #26` kernel (`uImage.7.4-rxopt` + optimized
+CESA `authenc(hmac(sha1),cbc(aes))` and WireGuard fast paths), same 1.019 GiB
+dataset, fresh repo per run, `--no-verify-upload`, CPU governor default.
+IPsec is ESP transport mode with AES-128-CBC + HMAC-SHA1 (96-bit truncation),
+with the CESA driver bound (`f1030000.crypto`); WireGuard is the kernel
+ChaCha20-Poly1305 tunnel at MTU 1420. Table entries are single backups (init
+3.1–3.2 s each); IPsec runs confirmed CESA activity via IRQ deltas.
+
+| Path | Upload mode | Backup time | Rate | Rate relative to direct | Notes |
+|---|---|---:|---:|---:|---|
+| Direct GbE | buffered splice | 22.48 s | **46.42 MiB/s** | 100% | — |
+| Direct GbE | O_DIRECT 4096 | 16.59 s | **62.90 MiB/s** | 100% | +35% vs buffered |
+| IPsec/CESA | buffered splice | 66.01 s | **15.81 MiB/s** | 34% | CESA 336,267 IRQs |
+| IPsec/CESA | O_DIRECT 4096 | 54.19 s | **19.26 MiB/s** | 31% | CESA 234,972 IRQs |
+| WireGuard | buffered splice | 75.63 s | **13.80 MiB/s** | 30% | — |
+| WireGuard | O_DIRECT 4096 | 70.47 s | **14.81 MiB/s** | 24% | +7% vs buffered |
+
+IPsec/CESA is **15% faster than WireGuard** for buffered backup and **30%
+faster** for O_DIRECT backup. O_DIRECT improves backup throughput on all
+paths: +35% direct, +22% IPsec/CESA, +7% WireGuard. A repeat IPsec O_DIRECT
+backup took 54.00 s (19.32 MiB/s); WG O_DIRECT and IPsec O_DIRECT repositories
+were restored and verified with `cmp`/`diff`. No kernel warnings or eth1 errors
+appeared during the runs.
+
+### WireGuard crypto microbenchmarks & ARMv5TE Feroceon optimizations (`7.4-rc7 #31–#33`)
+
+Microbenchmarked all WireGuard kernel crypto primitives (`wgbench.ko`) and Feroceon
+88SV131 instruction timings at fixed **1.000 GHz** (`performance` governor) on the
+ix2-200, then implemented and verified five ARMv5TE / AEAD optimizations across
+`lib/crypto/` (`uImage.7.4-wgcrypto2`, `#33`):
+
+**Feroceon 88SV131 microarchitectural timings (hardware-measured at 1.000 GHz):**
+- Single-issue scalar core: plain `add`/`eor`/`ror` = **1.00 cyc/op** (1-cycle bypass);
+  shifted-register ALU (`add`/`eor ..., ror/lsr #imm`) = **2.00 cyc/op**.
+- Multiplier: `umull`/`mul` = **1.00 cyc/op** with no early termination (identical from
+  2-bit to 32-bit operands); `umlal` has **3-cycle accumulate latency** (`3.00 cyc/op`
+  same accumulator, `1.50 cyc/op` 2-way ping-pong, **1.00 cyc/op** 3-way or when
+  interleaving 1 `ldr`/`mul`/`add` per 2-way pair).
+- L1D load/store: `ldrd` (8 B aligned) = **1.00 cyc** (3-cycle load-use latency),
+  `ldm4`/`stm4` = **3.00 cyc**, `ldm8` = **5.00 cyc**, `pld` = **1.00 cyc**;
+  consecutive `strd` to the same cache line stalls (~25 cyc/op).
+- ChaCha20 20-round core has a hard **960-cycle** single-issue ALU floor (+40 swap
+  ops = **1,000 cyc**; measured `1,018 cyc` pure permute, `1,146 cyc` full 64 B block).
+- 1-pass tiled ChaCha20+Poly1305 at 1420 B / 4096 B measured **slower** than 2-pass on
+  both L1-hot and cold 4 MiB rings because 1420 B already stays L1D-resident (16 KiB).
+  On cold memory, out-of-place ChaCha20 is 6.6–7.3% faster than in-place (no-write-allocate
+  L1D avoids dirty evictions).
+- **16 KiB L1I sensitivity:** An intermediate build (`#32`) with a separate 4.1 KiB
+  `chacha20_keystream32_arm` and 4× duplicated Poly1305 loop bodies (`1,448 B`) regressed
+  live WireGuard `iperf3` to 145 / 121 Mbit/s despite faster `wgbench.ko`; folding the
+  32 B keygen into `chacha_doarm` (0 extra `_chacha_permute` code) and compacting
+  `poly1305_blocks_arm` to `712 B` (`#33`) restored L1I locality (+8 / +7 Mbit/s).
+
+**Optimizations implemented (`linux/` commits `c65a737de4b6` + `3cb28262916e..84457985d0a5`):**
+1. Explicit rotates in `chacha-scalar-core.S` (`c65a737de4b6`): +27.7% ChaCha20.
+2. Feroceon-scheduled `poly1305_blocks_arm` (`poly1305-armv4.pl`): precomputes `s1..s3`
+   once per call, interleaves loads/muls into 2-way `umlal` bubbles, fuses `adc` for `h4`,
+   keeps a single compact aligned loop (`712 B`), plus aligned `ldmia`/`stm` fast paths in
+   `poly1305_block_init` and `poly1305_emit`.
+3. Explicit rotates + 8 B-aligned `ldrd` in `blake2s-core.S`.
+4. `chacha-scalar-core.S`: `stmia`/`str` prologue, fixed `x4..x7` load-use scheduling &
+   `pld` offsets, aligned `<= 32 B` fast tail (no 64 B stack spill), and shared `IN == NULL`
+   32 B keygen path (`chacha20_keystream32()`).
+5. `chacha20poly1305.c` + `poly1305_final_aead()`: uses `chacha20_keystream32()`, single-call
+   tail-pad + lengths finalization with inline zeroing (no `ZERO_PAGE` / `memset`), and
+   direct `chacha_init_aead()`.
+
+**Kernel primitive microbenchmarks (`wgbench.ko`, L1-hot, 1.000 GHz):**
+
+| Primitive | Size | `#30` (pre-rot) | `#31` (+ChaCha rot) | `#33` (all opts) | Gain vs `#30` | Gain vs `#31` |
+|---|---:|---:|---:|---:|---:|---:|
+| `chacha20_stream` | 64 B | 40.29 MB/s | 50.38 MB/s | **50.20 MB/s** | +24.6% | −0.4% |
+| | 1420 B | 42.05 MB/s | 53.70 MB/s | **53.86 MB/s** | +28.1% | +0.3% |
+| | 4096 B | 43.70 MB/s | 55.86 MB/s | **55.91 MB/s** | +27.9% | +0.1% |
+| `poly1305` | 64 B | 64.27 MB/s | 61.81 MB/s | **66.79 MB/s** | +3.9% | **+8.1%** |
+| | 1420 B | 188.75 MB/s | 187.74 MB/s | **208.31 MB/s** | +10.4% | **+11.0%** |
+| | 4096 B | 209.48 MB/s | 209.05 MB/s | **234.27 MB/s** | +11.8% | **+12.1%** |
+| | 16 KiB | 213.84 MB/s | 213.79 MB/s | **239.37 MB/s** | +11.9% | **+12.0%** |
+| `chacha20poly1305_enc` | 32 B | 7.00 MB/s | 7.95 MB/s | **9.07 MB/s** | +29.6% | **+14.1%** |
+| | 64 B | 13.69 MB/s | 15.68 MB/s | **17.31 MB/s** | +26.4% | **+10.4%** |
+| | 1420 B | 32.68 MB/s | 39.63 MB/s | **41.11 MB/s** (34.54 µs) | **+25.8%** | **+3.8%** |
+| | 4096 B | 35.48 MB/s | 43.21 MB/s | **44.39 MB/s** | +25.1% | **+2.7%** |
+| `chacha20poly1305_dec` | 1420 B | 32.63 MB/s | 39.63 MB/s | **41.11 MB/s** (34.55 µs) | **+26.0%** | **+3.7%** |
+| `blake2s_256` | 64 B | 25.73 MB/s | 25.73 MB/s | **30.06 MB/s** | +16.8% | **+16.8%** |
+| | 1420 B | 30.10 MB/s | 30.10 MB/s | **36.50 MB/s** | +21.3% | **+21.3%** |
+| | 4096 B | 31.52 MB/s | 31.52 MB/s | **38.28 MB/s** | +21.5% | **+21.5%** |
+| `blake2s_keyed16` | 64 B | 13.65 MB/s | 13.65 MB/s | **16.09 MB/s** | +17.9% | **+17.9%** |
+| `curve25519` (base / DH) | — | 2.245 ms/op | 2.245 ms/op | **2.245 ms/op** (445 ops/s) | — | — |
+
+**Live WireGuard `iperf3` over GbE (MTU 1420, 10 s TCP `-P 1`, `perf` in `/tmp/opencode/wg_prof_wgcrypto2/`):**
+
+| Stage | RX (host → board) | TX (board → host) | TX Steady (s 1–9) |
+|---|---:|---:|---:|
+| `#30` (`wgopt` + `AF_PACKET` fix, pre-explicit-rot) | ~136 Mbit/s | ~106 Mbit/s | ~109 Mbit/s |
+| `#31` (+ ChaCha20 explicit rotates) | 152 / 150 Mbit/s | 125 Mbit/s (0 retr) | 129–130 Mbit/s |
+| **`#33` (+ Poly1305, BLAKE2s, ChaCha tail, AEAD fast path)** | **155 / 153 Mbit/s** | **128 Mbit/s (0 retr)** | **132–133 Mbit/s** |
+
+`perf` on `#33` (99 Hz `cpu-clock`, 0 lost samples):
+- **RX (90.8% CPU):** `chacha_doarm` 43.8%, `poly1305_blocks_arm` 12.4%, `memcpy` 8.6%,
+  `wg_packet_rx_poll` 2.0%, `inet_gro_receive` 1.5%, `memset` 1.5%, `decrypt_packet` 1.1%.
+- **TX (91.2% CPU):** `chacha_doarm` 38.6%, `poly1305_blocks_arm` 8.3%,
+  `csum_partial_copy_nocheck` 7.6%, `arm_copy_from_user` 5.6%, `feroceon_l2_clean_range` 2.0%,
+  `memset` 1.9%; `poly1305_update`/`init`/`emit` and `__chacha20poly1305_decrypt` all dropped
+  below 0.4%.
+
+### Applied configuration changes
+
+- `buildroot/board/ix2-200/linux.fragment`:
+  - `# CONFIG_HIGHMEM is not set` (major network fix)
+  - LUKS/dm-crypt: `CONFIG_MD=y`, `CONFIG_BLK_DEV_DM=y`, `CONFIG_DM_CRYPT=y`,
+    `CONFIG_CRYPTO_XTS=y`, `CONFIG_CRYPTO_CBC=y`, `CONFIG_CRYPTO_ESSIV=y`
+  - crypto userspace API options for diagnostics
+  - `CONFIG_WIREGUARD=y`, `CONFIG_TUN=y`
+  - kTLS: `CONFIG_TLS=y`, `CONFIG_CRYPTO_CHACHA20POLY1305=y`
+  - XFS: `CONFIG_XFS_FS=m` (module keeps uImage under U-Boot's 8 MiB limit)
+  - Btrfs: `CONFIG_BTRFS_FS=m`
+- `buildroot/configs/ix2_200_debug_defconfig`:
+  - added OpenSSL 3.6.2 (`openssl` CLI), cryptsetup 2.8.4, WireGuard tools,
+    xfsprogs, btrfs-progs
+  - added nfs-utils/rpcbind and ksmbd-tools for the kernel file-server benchmarks
+- `buildroot/patches/0001-libopenssl-enable-ktls.patch`:
+  - adds `enable-ktls` to Buildroot's `libopenssl` Configure options
+  - `buildroot/Makefile` applies it automatically to the upstream clone
+
+Final SSD state: clean single GPT partition `/dev/sda1`, ext4 label
+`ix2bench`, trimmed with `fstrim`. Test interfaces/servers were cleaned up.
