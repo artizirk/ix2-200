@@ -117,7 +117,10 @@ once `uImage` and `uInitrd` are on an ext2/ext4 partition.
 - **Storage / filesystems:** `fio` (with `libaio`), `hdparm`,
   `smartctl`, `bonnie++`, `zcav`, `lsblk`, `blkid`, `mkfs.ext4`,
   `e2fsck`, `debugfs`, `mkfs.fat`, `fsck.fat`, `fstrim`, `mtd_debug`,
-  `nanddump`, `nandwrite`, `flash_erase`, `flash_speed`, `nandpagetest`
+  `nanddump`, `nandwrite`, `flash_erase`, `flash_speed`, `nandpagetest`,
+  `ubiformat`, `ubiattach`, `ubimkvol`, `ubinize`, `mkfs.ubifs`
+- **Bootloader environment:** `fw_printenv` / `fw_setenv` configured for the
+  redundant NAND environment partitions via `/etc/fw_env.config`
 - **Network:** `iperf3`, `ethtool`, `ip`, `tcpdump`, DHCP via `udhcpc`
   on `eth1` (the physical GE1 port, `ethernet-controller@76000`;
   `eth0` is the unused forced fixed-link GE0 controller)

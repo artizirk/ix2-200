@@ -77,13 +77,20 @@ bootcmd=if tftpboot ${scriptaddr} boot.scr.uimg; then echo boot.scr.uimg downloa
   which fixes large-file HTTP `wget` corruption; TFTP was unaffected because
   its window is stop-and-wait.
 - Current `uImage` in `buildroot/output/images/ix2-200/` is a copy of
-  `uImage.7.4-leds` built from the `linux/` 7.4-rc7 tree, not the default
-  Buildroot 6.18.33 kernel. Rebuilding with `make -C buildroot` overwrites
-  `uImage`, `uInitrd`, and `boot.scr.uimg` with the 6.18/post-image outputs;
-  restore/copy the desired 7.4 `uImage` afterwards. Boot files are served live
-  from TFTP, so updating `uImage`, `uInitrd`, or `boot.scr.uimg` in
+  `uImage.7.4-ubi` built from the `linux/` 7.4-rc7 tree with the updated NAND
+  DTS partitions and `CONFIG_MTD_UBI`/`CONFIG_UBIFS_FS` enabled, not the
+  default Buildroot 6.18.33 kernel. Rebuilding with `make -C buildroot`
+  overwrites `uImage`, `uInitrd`, and `boot.scr.uimg` with the 6.18/post-image
+  outputs; restore/copy the desired 7.4 `uImage` afterwards. Boot files are
+  served live from TFTP, so updating `uImage`, `uInitrd`, or `boot.scr.uimg` in
   `buildroot/output/images/ix2-200/` takes effect on the next boot without
   reflashing NAND.
+- Linux sees the 5-partition NAND layout. The `ubi` partition (mtd4) has been
+  formatted with `ubiformat`, attached as `ubi0`, and contains a single
+  full-size dynamic UBIFS volume named `data` (`ubi0:data`). The Buildroot
+  initramfs includes `mkfs.ubifs`, `ubinize`, `ubiformat`, `ubiattach`, and the
+  other UBI tools, plus `fw_printenv`/`fw_setenv` configured via
+  `rootfs-overlay/etc/fw_env.config` for redundant `mtd1`/`mtd2` env copies.
 
 ## Layout and ownership
 
@@ -105,7 +112,7 @@ bootcmd=if tftpboot ${scriptaddr} boot.scr.uimg; then echo boot.scr.uimg downloa
   and `mv643xx_eth` page_pool/NAPI patches. **Buildroot does not build this
   tree**; the current board kernel is built out-of-tree from this source into
   `/tmp/opencode/linux-7.4-build` and wrapped as
-  `buildroot/output/images/ix2-200/uImage.7.4-leds` (then copied to `uImage`).
+  `buildroot/output/images/ix2-200/uImage.7.4-ubi` (then copied to `uImage`).
   The 7.4 build `.config` has `CONFIG_LEDS_TRIGGER_NETDEV=y`; the same option
   is in `buildroot/board/ix2-200/linux.fragment` for future Buildroot builds.
   Prebuilt 7.4 test kernels remain in `buildroot/output/images/ix2-200/uImage.7.4-*`.
@@ -136,7 +143,7 @@ HOST_DIR=$PWD/buildroot/output/host sh buildroot/board/ix2-200/post-image.sh \
 
 Outputs land in `buildroot/output/images/ix2-200/` (`uImage`, `uInitrd`,
 `boot.scr.uimg`, `SHA256SUMS`). Note `uImage` there may be a manually copied
-7.4-rc7 image (currently `uImage.7.4-leds`), not the post-image 6.18 output.
+7.4-rc7 image (currently `uImage.7.4-ubi`), not the post-image 6.18 output.
 `post-image.sh` manually appends the DTB to `zImage` because Buildroot's
 `APPENDED_UIMAGE` mishandles the `marvell/` DTS path. Keep kernels under
 U-Boot's 8 MiB `bootm` limit (hence `XFS_FS=m`, `BTRFS_FS=m`, and LZMA for
