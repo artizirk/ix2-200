@@ -1,0 +1,177 @@
+# AGENTS.md
+
+Repo for reverse-engineering and running Linux on the Iomega StorCenter ix2-200
+(Marvell Kirkwood 88F6281, single ARMv5TE Feroceon core, 256 MB RAM, 32 MB NAND).
+There is no host test suite; verification means building images and testing on
+the real board over UART/JTAG.
+
+## Critical hardware / boot facts
+
+- **BootROM 1.11 UART bug:** any byte arriving during the BootROM UART probe is
+  stored to uninitialized SDRAM at `0x00001000` before DDR2 init, permanently
+  stalling the CPU (no output, JTAG halt times out). Keep UART idle during
+  reset/power-on; do not stream `kwboot`/patterns on cold boot. `FINDINGS.md` has
+  the proof and recovery flow. The `pico-kwboot/README.md` claim of bypassing
+  this predates the finding and does not work on BootROM 1.11.
+- Recovery is via JTAG (`jtag.md`): use `ft2232hl-ix2-200-jtag.cfg` at
+  **500 kHz** (not 5 MHz; memory accesses time out there). `ix2_boot_ram
+  u-boot/build/u-boot.bin` cold-boots RAM without NAND; `ix2_kwboot_prep` lets
+  BootROM UART boot survive.
+- Before relay power-off, float FT2232HL channel B
+  (`ftdi layout_init 0x0000 0x0000`) and kill stale `openocd`; otherwise the
+  adapter back-powers the SoC and prevents a clean POR. See `jtag.md`.
+- U-Boot occupies NAND `0x0..0x90000` (image ends `0x8f500`); the environment
+  has two 16 KiB copies at `0x100000` and `0x104000`, followed by `reserved`
+  at `0x108000` and a `ubi` partition at `0x110000`. When updating U-Boot,
+  erase only `0x0..0x90000` to preserve both environment copies. Full
+  NAND/OOB/env backups are in `backups/`; treat them as read-only. Flashing
+  procedure and image checksums are in `FLASHING.md`.
+- `firmware/ix2-200-u-boot.kwb` is the hardware-verified image (includes the
+  `mvgbe` RX descriptor race fix and redundant-env/UBI-capable layout); its
+  recorded SHA256/CRC32 must not be replaced casually by a fresh build. Stock
+  U-Boot only understands DOS/MBR partition tables; the flashed modern U-Boot
+  supports GPT and ext2/ext4/FAT as well.
+
+## Boot flow (current board state)
+
+`BootROM 1.11 -> modern U-Boot from NAND offset 0 -> automatic TFTP boot ->
+Linux 7.4-rc7 + Buildroot initramfs`. The redundant NAND U-Boot environment
+(at NAND `0x100000`/`0x104000`) is configured as:
+
+```text
+bootdelay=3
+autoload=no
+ethaddr=00:D0:B8:11:C7:D4
+eth1addr=00:D0:B8:11:C7:D4
+ethprime=ethernet-controller@76000
+ipaddr=192.168.122.111
+serverip=192.168.122.11
+netmask=255.255.255.0
+scriptaddr=0x01b00000
+tftp_led_blink=led status:blue:backup_led on; sleep 0.15; led status:blue:backup_led off; sleep 0.15; led status:blue:backup_led on; sleep 0.15; led status:blue:backup_led off
+bootcmd=if tftpboot ${scriptaddr} boot.scr.uimg; then echo boot.scr.uimg downloaded; run tftp_led_blink; source ${scriptaddr}; else echo TFTP boot.scr.uimg download failed; led status:red:health_led on; bootflow scan -lb; fi
+```
+
+- The host currently serves `buildroot/output/images/ix2-200/` with **TFTP-only**
+  `dnsmasq` on `br0` at `192.168.122.11` (no DHCP range); the board uses the
+  static `192.168.122.111` address above. Power-cycle via the WiFi relay at
+  `http://192.168.122.219/`; serial console is `/dev/ttyUSB0` at 115200 8N1 (`bt`).
+- `boot.scr.uimg` comes from `buildroot/board/ix2-200/boot.cmd`. It sets
+  `loadaddr=0x00800000`, `initrdaddr=0x01A00000`, `bootargs=console=ttyS0,115200n8`,
+  leaves the U-Boot default 500 ms white power LED blink active, TFTPs `uImage` and `uInitrd`, blinks the blue
+  backup LED on success, runs `bootm ${loadaddr} ${initrdaddr}`, and turns on
+  the red health LED on failure.
+- U-Boot board late init flashes all front-panel LEDs once, then starts the
+  white power LED software-blinking with a 500 ms period (`CONFIG_LED_SW_BLINK`).
+  The saved `bootcmd` leaves that blink untouched until Linux takes over.
+- The rootfs is a RAM initramfs built by Buildroot. `buildroot/rootfs-overlay/etc/init.d/S45leds`
+  sets `status:white:power_led` to `heartbeat` and `status:blue:backup_led` to
+  the `netdev` trigger on `eth1` RX/TX.
+- The 5th HDD/SATA LED is not a `gpio-leds` device. It is driven by `sata_mv`
+  through the SoC SATAHC LED configuration register (`0xf108002c`): U-Boot
+  leaves it in the reset/inverted state (solid blue), while Linux enables
+  activity/presence plus NCQ blink mode (off when idle, blinks on SATA I/O).
+  It does not appear under `/sys/class/leds`.
+- U-Boot 2027.01-rc4 includes the `mvgbe` RX descriptor re-arm fix
+  (`869a1a877f32 net: mvgbe: defer RX descriptor re-arm until free_pkt`),
+  which fixes large-file HTTP `wget` corruption; TFTP was unaffected because
+  its window is stop-and-wait.
+- Current `uImage` in `buildroot/output/images/ix2-200/` is a copy of
+  `uImage.7.4-leds` built from the `linux/` 7.4-rc7 tree, not the default
+  Buildroot 6.18.33 kernel. Rebuilding with `make -C buildroot` overwrites
+  `uImage`, `uInitrd`, and `boot.scr.uimg` with the 6.18/post-image outputs;
+  restore/copy the desired 7.4 `uImage` afterwards. Boot files are served live
+  from TFTP, so updating `uImage`, `uInitrd`, or `boot.scr.uimg` in
+  `buildroot/output/images/ix2-200/` takes effect on the next boot without
+  reflashing NAND.
+
+## Layout and ownership
+
+- Root git repo tracks docs, `backups/`, `firmware/`, and `bootrom/`; several
+  big trees below are **untracked or separate git repos** (`linux/`,
+  `u-boot/`, `orion-2.6.31/`, `linux-feroceon-5.1.3-ix4-200d/`,
+  `buildroot/upstream/`). Check before committing or cleaning.
+- `u-boot/` — branch `ix2-200`, board support in `board/iomega/ix2-200/`
+  (`kwbimage.cfg` holds the dumped stock DDR2 table) and
+  `configs/ix2-200_defconfig`. `tools/Makefile` has a local uncommitted
+  `-DOPENSSL_ENGINE_STUBS` workaround needed with host OpenSSL 3; keep it.
+- `buildroot/` — `BR2_EXTERNAL` project; currently builds the initramfs rootfs
+  and a default vanilla 6.18.33 kernel. Put changes in
+  `configs/ix2_200_debug_defconfig`, `board/ix2-200/` (`boot.cmd`,
+  `post-image.sh`, `linux.fragment`, `busybox.fragment`), `patches/`, or
+  `rootfs-overlay/`, not in the cloned `buildroot/upstream/` (Buildroot
+  2026.02.3 is cloned/patched by `buildroot/Makefile`).
+- `linux/` — upstream 7.4-rc7 `ix2-200` branch with experimental VIVT io_uring
+  and `mv643xx_eth` page_pool/NAPI patches. **Buildroot does not build this
+  tree**; the current board kernel is built out-of-tree from this source into
+  `/tmp/opencode/linux-7.4-build` and wrapped as
+  `buildroot/output/images/ix2-200/uImage.7.4-leds` (then copied to `uImage`).
+  The 7.4 build `.config` has `CONFIG_LEDS_TRIGGER_NETDEV=y`; the same option
+  is in `buildroot/board/ix2-200/linux.fragment` for future Buildroot builds.
+  Prebuilt 7.4 test kernels remain in `buildroot/output/images/ix2-200/uImage.7.4-*`.
+  `/tmp/opencode/linux-7.4-build` is ephemeral if `/tmp` is wiped; rebuild with
+  `linux/scripts/config` + `make -C linux O=... ARCH=arm CROSS_COMPILE=... zImage`
+  and `/tmp/opencode/build_uimage.sh` (check its path/contents).
+- `rust-restic-rest/` — ARMv5 restic backend (io_uring zero-copy). Its
+  `kernel/0001-io_uring-vivt-uncached-rings.patch` must stay identical to
+  `buildroot/patches/0002-linux-io_uring-vivt-uncached-rings.patch`.
+- `pico-kwboot/` — RP2040 firmware + host helper for UART BootROM upload.
+- `orion-2.6.31/`, `linux-feroceon-5.1.3-ix4-200d/`, `oem-ix2-200-gpl/` —
+  older vendor/OEM kernel sources and patches for reference; not part of the
+  current Buildroot build.
+
+## Build commands
+
+```sh
+# Full Buildroot image (first run clones upstream 2026.02.3 and applies patch)
+make -C buildroot
+# Kernel-only / selected package rebuilds
+make -C buildroot linux-rebuild
+make -C buildroot busybox-rebuild
+make -C buildroot savedefconfig
+# Re-run post-image manually after a kernel rebuild (otherwise HOST_DIR is unset)
+HOST_DIR=$PWD/buildroot/output/host sh buildroot/board/ix2-200/post-image.sh \
+    $PWD/buildroot/output/images
+```
+
+Outputs land in `buildroot/output/images/ix2-200/` (`uImage`, `uInitrd`,
+`boot.scr.uimg`, `SHA256SUMS`). Note `uImage` there may be a manually copied
+7.4-rc7 image (currently `uImage.7.4-leds`), not the post-image 6.18 output.
+`post-image.sh` manually appends the DTB to `zImage` because Buildroot's
+`APPENDED_UIMAGE` mishandles the `marvell/` DTS path. Keep kernels under
+U-Boot's 8 MiB `bootm` limit (hence `XFS_FS=m`, `BTRFS_FS=m`, and LZMA for
+recent 7.4 server/LED kernels); `HIGHMEM` is deliberately disabled for network
+throughput. Rebuilding the Buildroot rootfs (`make -C buildroot`) regenerates
+`uInitrd`/`boot.scr.uimg` and overwrites `uImage` with 6.18; reassemble/copy
+the 7.4 `uImage` afterward if the board should keep booting 7.4.
+
+```sh
+# U-Boot (built with arm-none-eabi-gcc; output build/u-boot.kwb)
+make -C u-boot ARCH=arm CROSS_COMPILE=arm-none-eabi- O=build ix2-200_defconfig
+make -C u-boot ARCH=arm CROSS_COMPILE=arm-none-eabi- O=build -j
+
+# rust-restic-rest: offline ARMv5 build; requires buildroot toolchain/sysroot
+make -C rust-restic-rest build      # or: make -C rust-restic-rest profiling
+# Cargo uses --offline and pins libc =0.2.191; do not add deps casually.
+
+# pico-kwboot (SDK present at /usr/share/pico-sdk on this host)
+cmake -S pico-kwboot -B pico-kwboot/build -DPICO_BOARD=pico
+cmake --build pico-kwboot/build -j
+# Embedded-U-Boot variant: add -DKWB_IMAGE=$PWD/u-boot/build/u-boot.kwb
+```
+
+## Host tooling notes
+
+- `emulate_bootrom.py` requires `pip install unicorn`.
+- `ft2232_raw.py` requires pyftdi; `pico-kwboot/tools/pico_kwboot.py` requires
+  pyserial; `kwboot_debug.py` is dependency-free.
+- Network boot: the current board auto-boots via the NAND U-Boot `bootcmd`
+  from TFTP-only `dnsmasq` on `192.168.122.11` serving
+  `buildroot/output/images/ix2-200/` (board static `192.168.122.111`); see
+  `buildroot/README.md` for the saved env. `sudo ./bootserver.sh <netdev> <dir>`
+  is the older DHCP/TFTP helper on `10.0.0.1/24` and does not match the current
+  static env without changing the board env. Debian installer flow is in
+  `README.md`.
+- Detailed measurements and kernel tuning data are in `BENCHMARKS.md`;
+  restic/rest-server build notes are in `docs/rest-server-armv5.md`.
+- `linux/AGENTS.md` is just a symlink to the standard upstream kernel `README`.

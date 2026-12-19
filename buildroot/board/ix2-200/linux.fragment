@@ -1,0 +1,86 @@
+# Linux kernel fragment for the Iomega StorCenter ix2-200 debug/benchmark
+# image. Merged on top of the in-tree mvebu_v5_defconfig.
+
+# Keep the scheduler tick at a useful rate for latency measurements.
+CONFIG_HZ_250=y
+# CONFIG_HZ_100 is not set
+
+# CPU frequency scaling governors (Kirkwood cpufreq).
+CONFIG_CPU_FREQ_GOV_PERFORMANCE=y
+CONFIG_CPU_FREQ_GOV_POWERSAVE=y
+CONFIG_CPU_FREQ_GOV_USERSPACE=y
+
+# Profiling, tracing and debugfs support.
+CONFIG_PERF_EVENTS=y
+CONFIG_KALLSYMS_ALL=y
+CONFIG_SCHED_DEBUG=y
+CONFIG_SCHEDSTATS=y
+CONFIG_FTRACE=y
+CONFIG_FUNCTION_TRACER=y
+CONFIG_FUNCTION_GRAPH_TRACER=y
+CONFIG_DYNAMIC_FTRACE=y
+CONFIG_FTRACE_SYSCALLS=y
+CONFIG_SCHED_TRACER=y
+CONFIG_IKCONFIG=y
+CONFIG_IKCONFIG_PROC=y
+
+# Compressed initramfs support (rootfs.cpio.gz).
+CONFIG_RD_GZIP=y
+
+# The DTB is appended to zImage by board/ix2-200/post-image.sh.
+CONFIG_ARM_APPENDED_DTB=y
+
+# The ix2-200 has only 256 MB RAM, all of which fits in the lowmem window.
+# Disabling HIGHMEM makes cache-feroceon-l2.c use __phys_to_virt() instead
+# of kmap_atomic_pfn()/kunmap_atomic() for every L2 DMA cache maintenance
+# operation, which profiling showed was a major per-packet CPU cost.
+# CONFIG_HIGHMEM is not set
+
+# Networking features useful with iproute2 and iperf3.
+CONFIG_IPV6=y
+CONFIG_NET_SCHED=y
+CONFIG_NET_SCH_FQ_CODEL=y
+
+# Modern USB attached storage.
+CONFIG_USB_UAS=y
+
+# Keep the build output small; debugging the kernel image itself is not
+# the goal of this image.
+CONFIG_DEBUG_INFO_NONE=y
+# CONFIG_DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT is not set
+# CONFIG_DEBUG_INFO_DWARF4 is not set
+# CONFIG_DEBUG_INFO_DWARF5 is not set
+
+# Crypto / LUKS / WireGuard benchmark support
+CONFIG_MD=y
+CONFIG_BLK_DEV_DM=y
+CONFIG_DM_CRYPT=y
+CONFIG_CRYPTO_XTS=y
+CONFIG_CRYPTO_CBC=y
+CONFIG_CRYPTO_ESSIV=y
+CONFIG_CRYPTO_USER_API=y
+CONFIG_CRYPTO_USER_API_HASH=y
+CONFIG_CRYPTO_USER_API_SKCIPHER=y
+CONFIG_CRYPTO_USER_API_AEAD=y
+CONFIG_CRYPTO_USER_API_RNG=y
+CONFIG_WIREGUARD=y
+
+# TUN device for the wireguard-go userspace benchmark
+CONFIG_TUN=y
+
+# Kernel TLS (kTLS) for ChaCha20-Poly1305 socket benchmark
+CONFIG_TLS=y
+CONFIG_CRYPTO_CHACHA20POLY1305=y
+
+# XFS benchmark support
+CONFIG_XFS_FS=m
+
+# Btrfs benchmark support
+CONFIG_BTRFS_FS=m
+
+# LED triggers: network activity on backup LED, heartbeat on power LED.
+CONFIG_LEDS_TRIGGER_NETDEV=y
+
+# UBI/UBIFS for the NAND data partition
+CONFIG_MTD_UBI=y
+CONFIG_UBIFS_FS=y

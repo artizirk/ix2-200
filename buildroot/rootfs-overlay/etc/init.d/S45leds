@@ -1,0 +1,36 @@
+#!/bin/sh
+#
+# Configure front-panel LED triggers.
+#   status:white:power_led  - heartbeat
+#   status:blue:backup_led  - RX/TX activity on eth1
+#
+
+LEDS=/sys/class/leds
+POWER="$LEDS/status:white:power_led"
+BACKUP="$LEDS/status:blue:backup_led"
+
+case "$1" in
+	start)
+		if [ -d "$POWER" ]; then
+			echo heartbeat > "$POWER/trigger" 2>/dev/null || true
+		fi
+		if [ -d "$BACKUP" ]; then
+			echo netdev > "$BACKUP/trigger" 2>/dev/null || true
+			echo eth1 > "$BACKUP/device_name" 2>/dev/null || true
+			echo 1 > "$BACKUP/rx" 2>/dev/null || true
+			echo 1 > "$BACKUP/tx" 2>/dev/null || true
+		fi
+		;;
+	stop)
+		[ -d "$POWER" ] && echo none > "$POWER/trigger" 2>/dev/null || true
+		[ -d "$BACKUP" ] && echo none > "$BACKUP/trigger" 2>/dev/null || true
+		;;
+	restart|reload)
+		"$0" stop
+		"$0" start
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart|reload}"
+		exit 1
+		;;
+esac

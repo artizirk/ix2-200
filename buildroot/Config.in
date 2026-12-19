@@ -1,0 +1,10 @@
+menu "ix2-200 debug options"
+
+config BR2_IX2_200_DEBUG_IMAGE
+	bool "ix2-200 debug/benchmark image"
+	default y
+	help
+	  Marker option for the Iomega StorCenter ix2-200 debug and
+	  benchmarking system.
+
+endmenu

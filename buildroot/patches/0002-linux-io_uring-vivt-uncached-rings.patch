@@ -1,0 +1,62 @@
+--- a/io_uring/memmap.c
++++ b/io_uring/memmap.c
+@@ -9,6 +9,9 @@
+ #include <linux/io_uring.h>
+ #include <linux/io_uring_types.h>
+ #include <asm/shmparam.h>
++#ifdef CONFIG_CPU_CACHE_VIVT
++#include <asm/cachetype.h>
++#endif
+ 
+ #include "memmap.h"
+ #include "kbuf.h"
+@@ -111,18 +114,38 @@
+ 	memset(mr, 0, sizeof(*mr));
+ }
+ 
++static inline bool io_uring_rings_need_uncached(void)
++{
++#ifdef CONFIG_CPU_CACHE_VIVT
++	/*
++	 * On VIVT ARM (e.g. Feroceon / ARMv5TE) the kernel direct map and the
++	 * userspace mapping are cache aliases. io_uring shares the SQ/CQ rings
++	 * directly with userspace and does not perform cache maintenance, so
++	 * cached rings are not coherent. Map the rings uncached on both sides.
++	 */
++	return cache_is_vivt();
++#else
++	return false;
++#endif
++}
++
+ static int io_region_init_ptr(struct io_mapped_region *mr)
+ {
+ 	struct io_imu_folio_data ifd;
++	pgprot_t prot = PAGE_KERNEL;
+ 	void *ptr;
+ 
+-	if (io_check_coalesce_buffer(mr->pages, mr->nr_pages, &ifd)) {
++	if (io_uring_rings_need_uncached())
++		prot = pgprot_noncached(prot);
++
++	if (!io_uring_rings_need_uncached() &&
++	    io_check_coalesce_buffer(mr->pages, mr->nr_pages, &ifd)) {
+ 		if (ifd.nr_folios == 1 && !PageHighMem(mr->pages[0])) {
+ 			mr->ptr = page_address(mr->pages[0]);
+ 			return 0;
+ 		}
+ 	}
+-	ptr = vmap(mr->pages, mr->nr_pages, VM_MAP, PAGE_KERNEL);
++	ptr = vmap(mr->pages, mr->nr_pages, VM_MAP, prot);
+ 	if (!ptr)
+ 		return -ENOMEM;
+ 
+@@ -315,6 +338,8 @@
+ 	unsigned long nr_pages = min(mr->nr_pages, max_pages);
+ 
+ 	vm_flags_set(vma, VM_DONTEXPAND);
++	if (io_uring_rings_need_uncached())
++		vma->vm_page_prot = pgprot_noncached(vma->vm_page_prot);
+ 	return vm_insert_pages(vma, vma->vm_start, mr->pages, &nr_pages);
+ }
+ 

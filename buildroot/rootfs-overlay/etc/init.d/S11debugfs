@@ -1,0 +1,28 @@
+#!/bin/sh
+#
+# Mount debugfs for perf, ftrace and the kernel debug tools.
+#
+
+MOUNT_POINT="/sys/kernel/debug"
+
+case "$1" in
+	start)
+		mkdir -p "$MOUNT_POINT"
+		if ! mountpoint -q "$MOUNT_POINT"; then
+			mount -t debugfs debugfs "$MOUNT_POINT"
+		fi
+		;;
+	stop)
+		if mountpoint -q "$MOUNT_POINT"; then
+			umount "$MOUNT_POINT"
+		fi
+		;;
+	restart|reload)
+		"$0" stop
+		"$0" start
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart|reload}"
+		exit 1
+		;;
+esac

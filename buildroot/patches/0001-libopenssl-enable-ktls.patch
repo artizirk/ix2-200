@@ -1,0 +1,12 @@
+diff --git a/package/libopenssl/libopenssl.mk b/package/libopenssl/libopenssl.mk
+index bd4b889c8880..962a1ee7b0f4 100644
+--- a/package/libopenssl/libopenssl.mk
++++ b/package/libopenssl/libopenssl.mk
+@@ -77,6 +77,7 @@ define LIBOPENSSL_CONFIGURE_CMDS
+ 			$(if $(BR2_TOOLCHAIN_HAS_THREADS),threads,no-threads) \
+ 			$(if $(BR2_STATIC_LIBS),no-shared,shared) \
+ 			$(if $(BR2_PACKAGE_CRYPTODEV_LINUX),enable-devcryptoeng) \
++			enable-ktls \
+ 			no-rc5 \
+ 			enable-camellia \
+ 			no-docs \
