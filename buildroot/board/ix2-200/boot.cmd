@@ -5,8 +5,8 @@ setenv bootargs console=ttyS0,115200n8
 if test -z "${serverip}"; then
 	dhcp
 fi
-if tftp ${loadaddr} uImage; then
-	if tftp ${initrdaddr} uInitrd; then
+if tftpboot ${loadaddr} uImage; then
+	if tftpboot ${initrdaddr} uInitrd; then
 		echo "TFTP downloads complete"
 		led status:blue:backup_led on
 		sleep 0.15
