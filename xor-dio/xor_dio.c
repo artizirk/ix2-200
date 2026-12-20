@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * xor_dio - splice sink that gathers pipe/skb pages into a CMA-backed,
- * physically contiguous staging buffer using the Kirkwood/Orion XOR DMA
- * engine, then submits it to an O_DIRECT file via vfs_iter_write().
+ * xor_dio - splice sink that gathers pipe/skb pages into double-buffered
+ * CMA-backed, physically contiguous staging buffers using the Kirkwood/Orion
+ * XOR DMA engine, then submits them asynchronously to an O_DIRECT file via
+ * call_write_iter().
  *
- * The staging buffer is allocated with dma_alloc_coherent() from CMA. With
- * CONFIG_CMA + CONFIG_DMA_CMA on ARMv5 this gives a physically contiguous,
- * uncached linear mapping; the CPU can write tail/padding bytes without
- * dirtying cache, and the XOR destination needs no per-batch DMA mapping.
- * SATA still maps the staging pages for DMA_TO_DEVICE in the block layer.
+ * Each open context owns two staging_kb CMA buffers (default 2 x 512 KiB):
+ * while SATA DMA flushes buffer A via async O_DIRECT write_iter, userspace
+ * can splice more TCP pages and run mv_xor DMA into buffer B. At most one
+ * write_iter is kept in flight per context to preserve strict file-offset
+ * ordering on ext4 and XFS.
  */
 
 #include <linux/module.h>
@@ -32,6 +33,7 @@
 #include <linux/ioctl.h>
 #include <linux/string.h>
 #include <linux/pfn.h>
+#include <linux/delay.h>
 #include <net/page_pool/helpers.h>
 
 #define XOR_DIO_NAME "xor_dio"
@@ -42,17 +44,18 @@
 #define XOR_DIO_RESET _IO(XOR_DIO_IOC_MAGIC, 3)
 
 #define XD_ALIGN PAGE_SIZE
+#define XD_NUM_BUFS 2
 #define XD_MAX_SEGS 1024
 #define XD_MAX_CHUNKS 1024
 #define XD_MAX_TINIES 1024
-#define XD_MAX_SRC_MAPS 1024
 #define XD_MAX_STAGING_PAGES 256
 #define XD_MIN_STAGING_PAGES 16
 #define XD_XOR_TIMEOUT_MS 3000
+#define XD_EBUSY_RETRIES 40
 
 static unsigned int staging_kb = 512;
 module_param(staging_kb, uint, 0444);
-MODULE_PARM_DESC(staging_kb, "per-open staging buffer size in KiB (default 512)");
+MODULE_PARM_DESC(staging_kb, "per-buffer CMA staging size in KiB (2 buffers per open, default 512)");
 
 static bool trust_pp_pages;
 module_param(trust_pp_pages, bool, 0444);
@@ -68,11 +71,11 @@ struct xd_seg {
 
 struct xd_chunk {
 	struct page *src_head;
-	u32 src_off;
+	u32 src_off;		/* offset from src_head */
 	u32 len;
 	u32 dst_off;
 	dma_addr_t src_dma;
-	dma_addr_t dst_dma;
+	bool mapped;
 };
 
 struct xd_tiny {
@@ -82,11 +85,18 @@ struct xd_tiny {
 	u32 len;
 };
 
-struct xd_src_map {
-	struct page *head;
+struct xd_buf {
+	void *vaddr;
 	dma_addr_t dma;
-	u32 size;
-	bool mapped;
+	struct page *page0;
+	struct bio_vec *bvecs;
+	u32 filled;
+
+	struct kiocb iocb;
+	struct completion io_done;
+	long io_res;
+	u32 io_expected;
+	bool io_inflight;
 };
 
 struct xor_dio_ctx {
@@ -95,12 +105,10 @@ struct xor_dio_ctx {
 	loff_t file_pos;
 	u64 stream_len;
 
-	void *staging_vaddr;
-	dma_addr_t staging_dma;
-	struct page *staging_page0;
+	struct xd_buf bufs[XD_NUM_BUFS];
+	u32 cur_buf;
 	u32 staging_pages_nr;
 	u32 staging_size;
-	u32 filled;
 
 	struct xd_seg *segs;
 	u32 nsegs;
@@ -109,9 +117,6 @@ struct xor_dio_ctx {
 	u32 nchunks;
 	struct xd_tiny *tinies;
 	u32 ntinies;
-	struct xd_src_map *src_maps;
-	u32 nsrc_maps;
-	struct bio_vec *bvecs;
 	struct mv_xor_memcpy_op *ops;
 
 	struct completion xor_done;
@@ -133,6 +138,100 @@ static void xor_dio_cb(void *param)
 	complete(&ctx->xor_done);
 }
 
+static void xor_dio_io_complete(struct kiocb *iocb, long ret)
+{
+	struct xd_buf *buf = container_of(iocb, struct xd_buf, iocb);
+
+	kiocb_end_write(iocb);
+	buf->io_res = ret;
+	complete(&buf->io_done);
+}
+
+static int wait_buf_io(struct xor_dio_ctx *ctx, struct xd_buf *buf)
+{
+	long res;
+
+	if (!buf->io_inflight)
+		return 0;
+
+	wait_for_completion(&buf->io_done);
+	buf->io_inflight = false;
+	res = buf->io_res;
+	if (res != (long)buf->io_expected) {
+		ctx->poisoned = true;
+		return res < 0 ? (int)res : -EIO;
+	}
+	return 0;
+}
+
+static int wait_all_io(struct xor_dio_ctx *ctx)
+{
+	int i, err = 0;
+
+	for (i = 0; i < XD_NUM_BUFS; i++) {
+		int r = wait_buf_io(ctx, &ctx->bufs[i]);
+
+		if (r && !err)
+			err = r;
+	}
+	return err;
+}
+
+/* Submit buf[idx] asynchronously via O_DIRECT write_iter. Waits for any
+ * earlier in-flight write on the other buffer first so writes to ctx->target
+ * remain strictly ordered while overlapping SATA DMA with XOR + TCP splice.
+ */
+static int submit_flush(struct xor_dio_ctx *ctx, struct xd_buf *buf,
+			u32 write_len, bool sync_wait)
+{
+	struct iov_iter iter;
+	u32 nr;
+	ssize_t ret;
+	int err;
+
+	if (!write_len)
+		return 0;
+	if (!ctx->target)
+		return -EBADF;
+	if (write_len > ctx->staging_size || (write_len & (XD_ALIGN - 1)))
+		return -EINVAL;
+
+	/* Keep at most one async write_iter in flight on ctx->target. */
+	err = wait_all_io(ctx);
+	if (err)
+		return err;
+
+	nr = write_len >> PAGE_SHIFT;
+	iov_iter_bvec(&iter, ITER_SOURCE, buf->bvecs, nr, write_len);
+
+	init_sync_kiocb(&buf->iocb, ctx->target);
+	buf->iocb.ki_pos = ctx->file_pos;
+	buf->iocb.ki_flags |= IOCB_DIRECT;
+	buf->iocb.ki_complete = xor_dio_io_complete;
+	buf->io_expected = write_len;
+	buf->io_res = 0;
+	reinit_completion(&buf->io_done);
+	buf->io_inflight = true;
+
+	kiocb_start_write(&buf->iocb);
+	ret = ctx->target->f_op->write_iter(&buf->iocb, &iter);
+	if (ret != -EIOCBQUEUED) {
+		kiocb_end_write(&buf->iocb);
+		buf->io_inflight = false;
+		buf->io_res = ret;
+		if (ret != (ssize_t)write_len) {
+			ctx->poisoned = true;
+			return ret < 0 ? (int)ret : -EIO;
+		}
+	}
+
+	ctx->file_pos += write_len;
+
+	if (sync_wait)
+		return wait_buf_io(ctx, buf);
+	return 0;
+}
+
 static void release_segs(struct xor_dio_ctx *ctx)
 {
 	u32 i;
@@ -147,75 +246,31 @@ static void release_source_dma(struct xor_dio_ctx *ctx, struct device *dev)
 {
 	u32 i;
 
-	for (i = 0; i < ctx->nsrc_maps; i++) {
-		struct xd_src_map *m = &ctx->src_maps[i];
+	for (i = 0; i < ctx->nchunks; i++) {
+		struct xd_chunk *ch = &ctx->chunks[i];
 
-		if (m->mapped)
-			dma_unmap_page(dev, m->dma, m->size, DMA_TO_DEVICE);
-		m->head = NULL;
-		m->mapped = false;
+		if (ch->mapped) {
+			dma_unmap_page(dev, ch->src_dma, ch->len,
+				       DMA_TO_DEVICE);
+			ch->mapped = false;
+		}
 	}
-	ctx->nsrc_maps = 0;
 	ctx->nchunks = 0;
 }
 
-static int flush_pages(struct xor_dio_ctx *ctx, u32 write_len)
+static void staging_zero(struct xd_buf *buf, u32 from, u32 to)
 {
-	struct iov_iter iter;
-	u32 done = 0;
-	u32 off = 0;
-	u32 nr = 0;
-
-	if (!write_len)
-		return 0;
-	if (!ctx->target)
-		return -EBADF;
-	if (write_len > ctx->staging_size || (write_len & (XD_ALIGN - 1)))
-		return -EINVAL;
-
-	while (off < write_len) {
-		u32 len = min_t(u32, PAGE_SIZE, write_len - off);
-		struct page *page = pfn_to_page(page_to_pfn(ctx->staging_page0) + nr);
-
-		bvec_set_page(&ctx->bvecs[nr], page, len, 0);
-		nr++;
-		off += len;
-	}
-
-	iov_iter_bvec(&iter, ITER_SOURCE, ctx->bvecs, nr, write_len);
-	while (iov_iter_count(&iter)) {
-		ssize_t ret = vfs_iter_write(ctx->target, &iter,
-					     &ctx->file_pos, 0);
-		if (ret < 0) {
-			ctx->poisoned = true;
-			return ret;
-		}
-		if (ret == 0) {
-			ctx->poisoned = true;
-			return -EIO;
-		}
-		done += ret;
-	}
-	if (done != write_len) {
-		ctx->poisoned = true;
-		return -EIO;
-	}
-	return 0;
+	memset((char *)buf->vaddr + from, 0, to - from);
 }
 
-static void staging_zero(struct xor_dio_ctx *ctx, u32 from, u32 to)
-{
-	memset((char *)ctx->staging_vaddr + from, 0, to - from);
-}
-
-static void run_tiny_copies(struct xor_dio_ctx *ctx)
+static void run_tiny_copies(struct xor_dio_ctx *ctx, struct xd_buf *buf)
 {
 	u32 i;
 
 	for (i = 0; i < ctx->ntinies; i++) {
 		struct xd_tiny *t = &ctx->tinies[i];
 
-		memcpy((char *)ctx->staging_vaddr + t->dst_off,
+		memcpy((char *)buf->vaddr + t->dst_off,
 		       page_address(t->src_head) + t->src_off, t->len);
 	}
 }
@@ -255,106 +310,119 @@ static int build_batch(struct xor_dio_ctx *ctx)
 				return -E2BIG;
 			ch = &ctx->chunks[ctx->nchunks++];
 			ch->src_head = head;
-			ch->src_off = abs_off;
+			ch->src_off = (u32)abs_off;
 			ch->len = s->len;
 			ch->dst_off = s->dst_off;
+			ch->src_dma = DMA_MAPPING_ERROR;
+			ch->mapped = false;
 		}
 	}
 	return 0;
 }
 
-static int map_source_chunk(struct xor_dio_ctx *ctx, struct device *dev,
-			    struct xd_chunk *ch)
+/* Map only the exact owned byte range [src_off .. src_off + len] of each
+ * chunk so we never overlap unowned RX fragments inside shared 32 KiB
+ * page_pool compound pages. Runs outside xor_locks[] so cache cleaning under
+ * trust_pp_pages=0 does not stall the XOR channel for other threads.
+ *
+ * When trust_pp_pages=1, page_pool RX pages reuse their existing flat 1:1
+ * direct-DMA address without cache cleaning (Kirkwood has no IOMMU, and
+ * holding a page ref keeps the physical backing valid).
+ */
+static int map_source_pages(struct xor_dio_ctx *ctx, struct device *dev)
 {
-	struct page *head = ch->src_head;
-	struct xd_src_map *m;
 	u32 i;
 
-	/* Consecutive TCP segments usually share one compound page. */
-	if (ctx->nsrc_maps && ctx->src_maps[ctx->nsrc_maps - 1].head == head) {
-		i = ctx->nsrc_maps - 1;
-		goto found;
-	}
-	for (i = 0; i < ctx->nsrc_maps; i++) {
-		if (ctx->src_maps[i].head == head)
-			goto found;
-	}
-	if (ctx->nsrc_maps >= XD_MAX_SRC_MAPS)
-		return -E2BIG;
-	m = &ctx->src_maps[ctx->nsrc_maps];
-	{
-		u32 size = PageHead(head) ?
-			PAGE_SIZE << compound_order(head) : PAGE_SIZE;
+	for (i = 0; i < ctx->nchunks; i++) {
+		struct xd_chunk *ch = &ctx->chunks[i];
 		dma_addr_t dma;
 
-		if (trust_pp_pages && page_pool_page_is_pp(head)) {
-			/* Opt-in fast path for plain HTTP page_pool RX pages:
-			 * the NIC DMA wrote the page and the CPU never writes
-			 * payload bytes. Reject a torn-down/unmapped page.
-			 */
-			dma = page_pool_get_dma_addr(head);
-			if (!dma || dma_mapping_error(dev, dma) ||
-			    !page_pool_page_is_pp(head))
-				return -EIO;
-			m->mapped = false;
-		} else {
-			dma = dma_map_page(dev, head, 0, size, DMA_TO_DEVICE);
+		if (trust_pp_pages && page_pool_page_is_pp(ch->src_head)) {
+			dma = page_pool_get_dma_addr(ch->src_head);
+			if (dma && !dma_mapping_error(dev, dma)) {
+				ch->src_dma = dma + ch->src_off;
+				ch->mapped = false;
+				continue;
+			}
+			/* Fall back safely to explicit DMA mapping. */
+		}
+
+		{
+			u32 page_idx = ch->src_off >> PAGE_SHIFT;
+			u32 page_off = ch->src_off & ~PAGE_MASK;
+			struct page *sub = pfn_to_page(page_to_pfn(ch->src_head) +
+						       page_idx);
+
+			dma = dma_map_page(dev, sub, page_off, ch->len,
+					   DMA_TO_DEVICE);
 			if (dma_mapping_error(dev, dma))
 				return -ENOMEM;
-			m->mapped = true;
+			ch->src_dma = dma;
+			ch->mapped = true;
 		}
-		m->head = head;
-		m->dma = dma;
-		m->size = size;
 	}
-	i = ctx->nsrc_maps++;
-found:
-	m = &ctx->src_maps[i];
-	if (ch->src_off + ch->len > m->size)
-		return -EINVAL;
-	ch->src_dma = m->dma + ch->src_off;
-	ch->dst_dma = ctx->staging_dma + ch->dst_off;
 	return 0;
 }
 
 static int process_batch(struct xor_dio_ctx *ctx, u32 bytes)
 {
+	struct xd_buf *buf = &ctx->bufs[ctx->cur_buf];
 	int chan_idx = 0;
-	struct device *dev;
+	struct device *dev = NULL;
 	dma_cookie_t cookie = 0;
 	u32 i;
 	int ret;
 
-	if (!bytes || bytes != ctx->batch_bytes)
-		return -EINVAL;
+	if (!bytes || bytes != ctx->batch_bytes) {
+		ret = -EINVAL;
+		goto fail_no_dma;
+	}
 
 	ctx->nchunks = 0;
 	ctx->ntinies = 0;
-	ctx->nsrc_maps = 0;
 	ret = build_batch(ctx);
 	if (ret)
 		goto fail_no_dma;
 
 	if (ctx->nchunks) {
+		int attempt;
+
+		/* Note: Kirkwood's two Orion XOR engines share a flat 1:1
+		 * direct-DMA MBus address space, so the coherent staging DMA
+		 * address allocated on xor_devs[0] is valid on xor_devs[1].
+		 */
 		if (xor_nchans > 1)
 			chan_idx = atomic_inc_return(&xor_chan_rr) & 1;
 		dev = xor_devs[chan_idx];
 
-		mutex_lock(&xor_locks[chan_idx]);
+		ret = map_source_pages(ctx, dev);
+		if (ret)
+			goto fail_unmap;
+
 		for (i = 0; i < ctx->nchunks; i++) {
-			ret = map_source_chunk(ctx, dev, &ctx->chunks[i]);
-			if (ret)
-				goto fail_locked;
-			ctx->ops[i].dst = ctx->chunks[i].dst_dma;
-			ctx->ops[i].src = ctx->chunks[i].src_dma;
-			ctx->ops[i].len = ctx->chunks[i].len;
+			struct xd_chunk *ch = &ctx->chunks[i];
+
+			ctx->ops[i].dst = buf->dma + ch->dst_off;
+			ctx->ops[i].src = ch->src_dma;
+			ctx->ops[i].len = ch->len;
 		}
 
-		reinit_completion(&ctx->xor_done);
-		ret = mv_xor_memcpy_batch(xor_chans[chan_idx], ctx->ops,
-					  ctx->nchunks, xor_dio_cb, ctx, &cookie);
+		ret = -EBUSY;
+		for (attempt = 0; attempt < XD_EBUSY_RETRIES; attempt++) {
+			mutex_lock(&xor_locks[chan_idx]);
+			reinit_completion(&ctx->xor_done);
+			ret = mv_xor_memcpy_batch(xor_chans[chan_idx], ctx->ops,
+						  ctx->nchunks, xor_dio_cb,
+						  ctx, &cookie);
+			if (!ret)
+				break;
+			mutex_unlock(&xor_locks[chan_idx]);
+			if (ret != -EBUSY)
+				goto fail_unmap;
+			usleep_range(50, 200);
+		}
 		if (ret)
-			goto fail_locked;
+			goto fail_unmap;
 
 		if (!wait_for_completion_timeout(&ctx->xor_done,
 						 msecs_to_jiffies(XD_XOR_TIMEOUT_MS))) {
@@ -374,27 +442,27 @@ static int process_batch(struct xor_dio_ctx *ctx, u32 bytes)
 			mutex_unlock(&xor_locks[chan_idx]);
 			return -ETIMEDOUT;
 		}
-		release_source_dma(ctx, dev);
 		mutex_unlock(&xor_locks[chan_idx]);
+		release_source_dma(ctx, dev);
 	}
 
-	run_tiny_copies(ctx);
+	run_tiny_copies(ctx, buf);
 	ctx->ntinies = 0;
 	release_segs(ctx);
 
-	ctx->filled += bytes;
+	buf->filled += bytes;
 	ctx->stream_len += bytes;
-	if (ctx->filled == ctx->staging_size) {
-		ret = flush_pages(ctx, ctx->staging_size);
-		ctx->filled = 0;
+	if (buf->filled == ctx->staging_size) {
+		ret = submit_flush(ctx, buf, ctx->staging_size, false);
+		buf->filled = 0;
 		if (ret)
 			return ret;
+		ctx->cur_buf ^= 1;
 	}
 	return 0;
 
-fail_locked:
+fail_unmap:
 	release_source_dma(ctx, dev);
-	mutex_unlock(&xor_locks[chan_idx]);
 fail_no_dma:
 	ctx->poisoned = true;
 	ctx->ntinies = 0;
@@ -402,11 +470,29 @@ fail_no_dma:
 	return ret;
 }
 
+static void free_staging_bufs(struct xor_dio_ctx *ctx)
+{
+	int b;
+
+	for (b = 0; b < XD_NUM_BUFS; b++) {
+		struct xd_buf *buf = &ctx->bufs[b];
+
+		kfree(buf->bvecs);
+		buf->bvecs = NULL;
+		if (buf->vaddr) {
+			dma_free_coherent(xor_devs[0], ctx->staging_size,
+					  buf->vaddr, buf->dma);
+			buf->vaddr = NULL;
+		}
+	}
+}
+
 static int xor_dio_open(struct inode *inode, struct file *file)
 {
 	struct xor_dio_ctx *ctx;
 	u64 requested;
-	u32 pages;
+	u32 pages, p;
+	int b;
 
 	ctx = kzalloc(sizeof(*ctx), GFP_KERNEL);
 	if (!ctx)
@@ -420,43 +506,49 @@ static int xor_dio_open(struct inode *inode, struct file *file)
 	ctx->staging_pages_nr = pages;
 	ctx->staging_size = pages * PAGE_SIZE;
 
-	ctx->staging_vaddr = dma_alloc_coherent(xor_devs[0], ctx->staging_size,
-						&ctx->staging_dma, GFP_KERNEL);
-	if (!ctx->staging_vaddr) {
-		pr_err(XOR_DIO_NAME ": dma_alloc_coherent(%u KiB) failed\n",
-		       ctx->staging_size >> 10);
-		kfree(ctx);
-		return -ENOMEM;
+	for (b = 0; b < XD_NUM_BUFS; b++) {
+		struct xd_buf *buf = &ctx->bufs[b];
+
+		init_completion(&buf->io_done);
+		buf->vaddr = dma_alloc_coherent(xor_devs[0], ctx->staging_size,
+						&buf->dma, GFP_KERNEL);
+		if (!buf->vaddr) {
+			pr_err(XOR_DIO_NAME ": dma_alloc_coherent(%u KiB) failed\n",
+			       ctx->staging_size >> 10);
+			goto fail;
+		}
+		if (is_vmalloc_addr(buf->vaddr)) {
+			pr_err(XOR_DIO_NAME ": coherent staging is not linear; require CMA + !HIGHMEM\n");
+			free_staging_bufs(ctx);
+			kfree(ctx);
+			return -EOPNOTSUPP;
+		}
+		buf->page0 = virt_to_page(buf->vaddr);
+		buf->bvecs = kcalloc(pages, sizeof(*buf->bvecs), GFP_KERNEL);
+		if (!buf->bvecs)
+			goto fail;
+		for (p = 0; p < pages; p++) {
+			struct page *page = pfn_to_page(page_to_pfn(buf->page0) + p);
+
+			bvec_set_page(&buf->bvecs[p], page, PAGE_SIZE, 0);
+		}
 	}
-	if (is_vmalloc_addr(ctx->staging_vaddr)) {
-		pr_err(XOR_DIO_NAME ": coherent staging is not linear; require CMA + !HIGHMEM\n");
-		dma_free_coherent(xor_devs[0], ctx->staging_size,
-				  ctx->staging_vaddr, ctx->staging_dma);
-		kfree(ctx);
-		return -EOPNOTSUPP;
-	}
-	ctx->staging_page0 = virt_to_page(ctx->staging_vaddr);
 
 	ctx->segs = kcalloc(XD_MAX_SEGS, sizeof(*ctx->segs), GFP_KERNEL);
 	ctx->chunks = kcalloc(XD_MAX_CHUNKS, sizeof(*ctx->chunks), GFP_KERNEL);
 	ctx->tinies = kcalloc(XD_MAX_TINIES, sizeof(*ctx->tinies), GFP_KERNEL);
-	ctx->src_maps = kcalloc(XD_MAX_SRC_MAPS, sizeof(*ctx->src_maps), GFP_KERNEL);
 	ctx->ops = kcalloc(XD_MAX_CHUNKS, sizeof(*ctx->ops), GFP_KERNEL);
-	ctx->bvecs = kcalloc(pages, sizeof(*ctx->bvecs), GFP_KERNEL);
-	if (!ctx->segs || !ctx->chunks || !ctx->tinies || !ctx->src_maps ||
-	    !ctx->ops || !ctx->bvecs)
+	if (!ctx->segs || !ctx->chunks || !ctx->tinies || !ctx->ops)
 		goto fail;
 	file->private_data = ctx;
 	return 0;
+
 fail:
 	kfree(ctx->segs);
 	kfree(ctx->chunks);
 	kfree(ctx->tinies);
-	kfree(ctx->src_maps);
 	kfree(ctx->ops);
-	kfree(ctx->bvecs);
-	dma_free_coherent(xor_devs[0], ctx->staging_size,
-			  ctx->staging_vaddr, ctx->staging_dma);
+	free_staging_bufs(ctx);
 	kfree(ctx);
 	return -ENOMEM;
 }
@@ -469,11 +561,12 @@ static int xor_dio_release(struct inode *inode, struct file *file)
 	if (!ctx)
 		return 0;
 	mutex_lock(&ctx->lock);
+	wait_all_io(ctx);
 	target = ctx->target;
 	ctx->target = NULL;
 	if (ctx->dma_poisoned) {
-		/* Keep ctx, mappings and page refs alive until the hardware
-		 * callback has run. Module ref is held for that reason.
+		/* Keep ctx, staging buffers, mappings and page refs alive until
+		 * the hardware callback has run. Module ref is held.
 		 */
 		mutex_unlock(&ctx->lock);
 		if (target)
@@ -486,11 +579,8 @@ static int xor_dio_release(struct inode *inode, struct file *file)
 	kfree(ctx->segs);
 	kfree(ctx->chunks);
 	kfree(ctx->tinies);
-	kfree(ctx->src_maps);
 	kfree(ctx->ops);
-	kfree(ctx->bvecs);
-	dma_free_coherent(xor_devs[0], ctx->staging_size,
-			  ctx->staging_vaddr, ctx->staging_dma);
+	free_staging_bufs(ctx);
 	kfree(ctx);
 	return 0;
 }
@@ -519,6 +609,7 @@ static long xor_dio_ioctl(struct file *file, unsigned int cmd, unsigned long arg
 		    !(target->f_flags & O_DIRECT) ||
 		    (target->f_flags & O_APPEND) ||
 		    !S_ISREG(target->f_inode->i_mode) ||
+		    !target->f_op->write_iter ||
 		    target->f_op == file->f_op) {
 			fput(target);
 			return -EINVAL;
@@ -529,11 +620,14 @@ static long xor_dio_ioctl(struct file *file, unsigned int cmd, unsigned long arg
 			fput(target);
 			return -EIO;
 		}
+		wait_all_io(ctx);
 		old = ctx->target;
 		ctx->target = target;
 		ctx->file_pos = 0;
 		ctx->stream_len = 0;
-		ctx->filled = 0;
+		ctx->cur_buf = 0;
+		ctx->bufs[0].filled = 0;
+		ctx->bufs[1].filled = 0;
 		ctx->poisoned = false;
 		mutex_unlock(&ctx->lock);
 		if (old)
@@ -541,30 +635,37 @@ static long xor_dio_ioctl(struct file *file, unsigned int cmd, unsigned long arg
 		break;
 	}
 	case XOR_DIO_FINISH: {
+		struct xd_buf *buf;
 		u32 padded;
-		int ret2;
+		int err;
 
 		mutex_lock(&ctx->lock);
 		if (!ctx->target) {
 			mutex_unlock(&ctx->lock);
 			return -EBADF;
 		}
+		err = wait_all_io(ctx);
 		if (ctx->poisoned) {
 			mutex_unlock(&ctx->lock);
-			return -EIO;
+			return err ? err : -EIO;
 		}
-		if (ctx->filled) {
-			padded = round_up(ctx->filled, XD_ALIGN);
+		if (err) {
+			mutex_unlock(&ctx->lock);
+			return err;
+		}
+		buf = &ctx->bufs[ctx->cur_buf];
+		if (buf->filled) {
+			padded = round_up(buf->filled, XD_ALIGN);
 			if (padded > ctx->staging_size) {
 				mutex_unlock(&ctx->lock);
 				return -EINVAL;
 			}
-			staging_zero(ctx, ctx->filled, padded);
-			ret2 = flush_pages(ctx, padded);
-			ctx->filled = 0;
-			if (ret2) {
+			staging_zero(buf, buf->filled, padded);
+			err = submit_flush(ctx, buf, padded, true);
+			buf->filled = 0;
+			if (err) {
 				mutex_unlock(&ctx->lock);
-				return ret2;
+				return err;
 			}
 		}
 		mutex_unlock(&ctx->lock);
@@ -572,22 +673,27 @@ static long xor_dio_ioctl(struct file *file, unsigned int cmd, unsigned long arg
 	}
 	case XOR_DIO_RESET: {
 		struct file *old;
+		bool dma_bad;
 
 		mutex_lock(&ctx->lock);
-		if (ctx->dma_poisoned) {
-			mutex_unlock(&ctx->lock);
-			return -EIO;
-		}
+		wait_all_io(ctx);
 		old = ctx->target;
 		ctx->target = NULL;
-		ctx->file_pos = 0;
-		ctx->stream_len = 0;
-		ctx->filled = 0;
-		ctx->poisoned = false;
-		ctx->ntinies = 0;
+		dma_bad = ctx->dma_poisoned;
+		if (!dma_bad) {
+			ctx->file_pos = 0;
+			ctx->stream_len = 0;
+			ctx->cur_buf = 0;
+			ctx->bufs[0].filled = 0;
+			ctx->bufs[1].filled = 0;
+			ctx->poisoned = false;
+			ctx->ntinies = 0;
+		}
 		mutex_unlock(&ctx->lock);
 		if (old)
 			fput(old);
+		if (dma_bad)
+			return -EIO;
 		break;
 	}
 	default:
@@ -600,6 +706,7 @@ static int xor_dio_actor(struct pipe_inode_info *pipe, struct pipe_buffer *buf,
 			 struct splice_desc *sd)
 {
 	struct xor_dio_ctx *ctx = sd->u.data;
+	struct xd_buf *cur;
 	u32 space, take;
 	struct xd_seg *seg;
 
@@ -607,7 +714,8 @@ static int xor_dio_actor(struct pipe_inode_info *pipe, struct pipe_buffer *buf,
 		return -EBADF;
 	if (ctx->nsegs >= XD_MAX_SEGS)
 		return 0;
-	space = ctx->staging_size - ctx->filled - ctx->batch_bytes;
+	cur = &ctx->bufs[ctx->cur_buf];
+	space = ctx->staging_size - cur->filled - ctx->batch_bytes;
 	if (!space)
 		return 0;
 	take = min_t(u32, sd->len, space);
@@ -619,7 +727,7 @@ static int xor_dio_actor(struct pipe_inode_info *pipe, struct pipe_buffer *buf,
 	seg->page = buf->page;
 	seg->off = buf->offset;
 	seg->len = take;
-	seg->dst_off = ctx->filled + ctx->batch_bytes;
+	seg->dst_off = cur->filled + ctx->batch_bytes;
 	ctx->batch_bytes += take;
 	return take;
 }
@@ -629,6 +737,7 @@ static ssize_t xor_dio_splice_write(struct pipe_inode_info *pipe,
 				    size_t len, unsigned int flags)
 {
 	struct xor_dio_ctx *ctx = out->private_data;
+	struct xd_buf *cur;
 	struct splice_desc sd;
 	size_t want;
 	ssize_t ret;
@@ -644,15 +753,28 @@ static ssize_t xor_dio_splice_write(struct pipe_inode_info *pipe,
 		mutex_unlock(&ctx->lock);
 		return -EIO;
 	}
-	if (ctx->filled == ctx->staging_size) {
-		int err = flush_pages(ctx, ctx->staging_size);
-		ctx->filled = 0;
+	cur = &ctx->bufs[ctx->cur_buf];
+	if (cur->filled == ctx->staging_size) {
+		int err = submit_flush(ctx, cur, ctx->staging_size, false);
+
+		cur->filled = 0;
+		if (err) {
+			mutex_unlock(&ctx->lock);
+			return err;
+		}
+		ctx->cur_buf ^= 1;
+		cur = &ctx->bufs[ctx->cur_buf];
+	}
+	/* Ensure the active buffer is not still in flight before writing into it. */
+	if (cur->io_inflight) {
+		int err = wait_buf_io(ctx, cur);
+
 		if (err) {
 			mutex_unlock(&ctx->lock);
 			return err;
 		}
 	}
-	want = min_t(size_t, len, ctx->staging_size - ctx->filled);
+	want = min_t(size_t, len, ctx->staging_size - cur->filled);
 	if (!want) {
 		mutex_unlock(&ctx->lock);
 		return 0;
@@ -683,6 +805,7 @@ static ssize_t xor_dio_splice_write(struct pipe_inode_info *pipe,
 	}
 	{
 		int err = process_batch(ctx, ret);
+
 		mutex_unlock(&ctx->lock);
 		return err ? err : ret;
 	}
@@ -705,30 +828,60 @@ static ssize_t xor_dio_write_iter(struct kiocb *iocb, struct iov_iter *from)
 		return -EIO;
 	}
 	while (iov_iter_count(from)) {
-		u32 space = ctx->staging_size - ctx->filled;
+		struct xd_buf *cur = &ctx->bufs[ctx->cur_buf];
+		u32 space;
 		u32 chunk;
 		size_t copied;
 
-		if (!space) {
-			int err = flush_pages(ctx, ctx->staging_size);
-			ctx->filled = 0;
+		if (cur->io_inflight) {
+			int err = wait_buf_io(ctx, cur);
+
 			if (err) {
 				mutex_unlock(&ctx->lock);
 				return err;
 			}
+		}
+		space = ctx->staging_size - cur->filled;
+		if (!space) {
+			int err = submit_flush(ctx, cur, ctx->staging_size, false);
+
+			cur->filled = 0;
+			if (err) {
+				mutex_unlock(&ctx->lock);
+				return err;
+			}
+			ctx->cur_buf ^= 1;
+			cur = &ctx->bufs[ctx->cur_buf];
+			if (cur->io_inflight) {
+				err = wait_buf_io(ctx, cur);
+				if (err) {
+					mutex_unlock(&ctx->lock);
+					return err;
+				}
+			}
 			space = ctx->staging_size;
 		}
-		chunk = min_t(u32, space, iov_iter_count(from));
-		copied = copy_from_iter((char *)ctx->staging_vaddr + ctx->filled,
+		chunk = min_t(size_t, space, iov_iter_count(from));
+		copied = copy_from_iter((char *)cur->vaddr + cur->filled,
 					chunk, from);
 		if (!copied) {
 			ctx->poisoned = true;
 			mutex_unlock(&ctx->lock);
 			return -EFAULT;
 		}
-		ctx->filled += copied;
+		cur->filled += copied;
 		ctx->stream_len += copied;
 		done += copied;
+		if (cur->filled == ctx->staging_size) {
+			int err = submit_flush(ctx, cur, ctx->staging_size, false);
+
+			cur->filled = 0;
+			if (err) {
+				mutex_unlock(&ctx->lock);
+				return err;
+			}
+			ctx->cur_buf ^= 1;
+		}
 	}
 	mutex_unlock(&ctx->lock);
 	return done;
@@ -773,8 +926,9 @@ static int __init xor_dio_init(void)
 		pr_err(XOR_DIO_NAME ": no DMA_MEMCPY channel\n");
 		return -ENODEV;
 	}
-	pr_info(XOR_DIO_NAME ": %d channel(s), using %s, staging_kb=%u, trust_pp=%d\n",
-		xor_nchans, dma_chan_name(xor_chans[0]), staging_kb, trust_pp_pages);
+	pr_info(XOR_DIO_NAME ": %d channel(s), using %s, staging_kb=%u x %d, trust_pp=%d\n",
+		xor_nchans, dma_chan_name(xor_chans[0]), staging_kb,
+		XD_NUM_BUFS, trust_pp_pages);
 
 	ret = misc_register(&xor_dio_miscdev);
 	if (ret) {
@@ -799,4 +953,4 @@ static void __exit xor_dio_exit(void)
 module_init(xor_dio_init);
 module_exit(xor_dio_exit);
 MODULE_LICENSE("GPL");
-MODULE_DESCRIPTION("Kirkwood XOR DMA splice-to-O_DIRECT bounce sink");
+MODULE_DESCRIPTION("Kirkwood XOR DMA splice-to-O_DIRECT sink");

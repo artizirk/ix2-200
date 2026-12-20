@@ -922,40 +922,68 @@ impl Conn {
                 let p = self.splice_pipe.as_ref().unwrap();
                 (p.r, p.w, p.size)
             };
-            let batch_cap = pipe_size.min(512 * 1024);
+            let batch_target = pipe_size.min(512 * 1024);
             let mut remaining = total - written;
 
             while remaining > 0 {
-                let want = (remaining as usize).min(batch_cap);
-                let got = loop {
-                    let n = unsafe {
-                        libc::splice(
-                            sock_fd,
-                            ptr::null_mut(),
-                            pipe_w,
-                            ptr::null_mut(),
-                            want,
-                            0,
-                        )
+                // Align transfers to the 512 KiB staging buffer boundary so
+                // full buffers trigger async O_DIRECT flushes cleanly.
+                // First splice blocks until data arrives; any follow-up drain
+                // uses SPLICE_F_NONBLOCK so small TCP segments can never
+                // deadlock waiting on finite pipe buffer slots.
+                let cur_rem = batch_target - ((written % (batch_target as u64)) as usize);
+                let target = remaining.min(cur_rem as u64) as usize;
+                let mut buffered = 0usize;
+                while buffered < target {
+                    let want = target - buffered;
+                    let flags = if buffered == 0 {
+                        0
+                    } else {
+                        libc::SPLICE_F_NONBLOCK
                     };
-                    if n >= 0 {
-                        break n as usize;
+                    let got = loop {
+                        let n = unsafe {
+                            libc::splice(
+                                sock_fd,
+                                ptr::null_mut(),
+                                pipe_w,
+                                ptr::null_mut(),
+                                want,
+                                flags,
+                            )
+                        };
+                        if n >= 0 {
+                            break Ok(n as usize);
+                        }
+                        let e = io::Error::last_os_error();
+                        if e.kind() == io::ErrorKind::Interrupted {
+                            continue;
+                        }
+                        break Err(e);
+                    };
+                    match got {
+                        Ok(0) => {
+                            return Err(io::Error::new(
+                                io::ErrorKind::UnexpectedEof,
+                                "unexpected eof in body",
+                            ));
+                        }
+                        Ok(n) => {
+                            buffered += n;
+                            remaining -= n as u64;
+                        }
+                        Err(e)
+                            if buffered > 0
+                                && e.kind() == io::ErrorKind::WouldBlock =>
+                        {
+                            break;
+                        }
+                        Err(e) => return Err(e),
                     }
-                    let e = io::Error::last_os_error();
-                    if e.kind() == io::ErrorKind::Interrupted {
-                        continue;
-                    }
-                    return Err(e);
-                };
-                if got == 0 {
-                    return Err(io::Error::new(
-                        io::ErrorKind::UnexpectedEof,
-                        "unexpected eof in body",
-                    ));
                 }
                 let mut off = 0usize;
-                while off < got {
-                    let n = splice_fd(pipe_r, xfd, got - off)?;
+                while off < buffered {
+                    let n = splice_fd(pipe_r, xfd, buffered - off)?;
                     if n == 0 {
                         return Err(io::Error::new(
                             io::ErrorKind::WriteZero,
@@ -964,8 +992,7 @@ impl Conn {
                     }
                     off += n;
                 }
-                remaining -= got as u64;
-                written += got as u64;
+                written += buffered as u64;
             }
 
             if unsafe { libc::ioctl(xfd, XOR_DIO_FINISH, 0 as c_int) } < 0 {
@@ -977,6 +1004,9 @@ impl Conn {
         })();
 
         if result.is_err() {
+            // Drop the pipe so any unread spliced bytes cannot contaminate a
+            // subsequent request on the same connection.
+            self.splice_pipe = None;
             if unsafe { libc::ioctl(xfd, XOR_DIO_RESET, 0 as c_int) } < 0 {
                 if let Some(fd) = self.xor_fd.take() {
                     unsafe {

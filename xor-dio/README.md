@@ -215,6 +215,43 @@ Previous version: ~91 MiB/s / 5.08 ms/MiB (and ~79-95 with variance). The
 CMA/batch version is ~95-98 MiB/s at ~4.23 ms/MiB, ~1.4 ms/MiB of extra CPU
 over raw O_DIRECT (mostly XOR DMA + block-layer cache maintenance on staging).
 
+## v2 Optimizations (async double-buffered staging, RX=1024, mv_xor SDRAM fast-path)
+
+Implemented on Linux `7.4-rc7 #9` (`uImage.7.4-xordio-v2`):
+
+- **Double-buffered async O_DIRECT flush (`xor_dio.c`):** two `staging_kb` CMA
+  buffers per open context (`2 × 512 KiB` default) with pre-populated `bio_vec`
+  arrays; full buffers submit asynchronously via `call_write_iter()`
+  (`IOCB_DIRECT` + `ki_complete`) while the alternate buffer accepts the next
+  `splice(sock → pipe)` + `mv_xor` batch. At most one `write_iter` stays in
+  flight per context to preserve strict file-offset ordering.
+- **Per-chunk owned source DMA mapping outside `xor_locks[]`:** removes lock
+  contention during `trust_pp_pages=0` cache cleaning, avoids overlapping
+  unowned RX fragments in shared 32 KiB `page_pool` pages, and sleeps with
+  `usleep_range(50, 200)` on `-EBUSY`.
+- **`mv_xor_add_io_win()` SDRAM fast-path (`drivers/dma/mv_xor.c`):** skips the
+  global `mv_xor_win_lock` spinlock and MBus lookup for static SDRAM windows.
+- **`mv643xx_eth` RX ring & TX timeout fixes (`mv643xx_eth.c`):** raised
+  `DEFAULT_RX_QUEUE_SIZE` from `128` to `1024` (with `page_pool` `pool_size`
+  sized in pages rather than descriptors) and wrapped `tx_timeout_task()` in
+  `rtnl_lock()` + `mv643xx_eth_stop()/open()` to avoid `phy_start()` warnings
+  and stop/remove races.
+- **Boundary-aligned pipe batching (`rust-restic-rest/src/server.rs`):** aligns
+  `splice(sock → pipe)` to 512 KiB staging boundaries using blocking first read
+  + `SPLICE_F_NONBLOCK` follow-up drains.
+
+Measured on ix2-200 (MTU 1500, direct GbE, ext4 `/dev/sda1`, governor
+`performance`, `--no-verify-upload --direct-xor --direct-prealoc`):
+
+| Workload | `--direct-io` | v1 (`#7`) | v2 (`#8/#9`) |
+|---|---:|---:|---:|
+| 5 conns × 4 × 13 MiB (`trust_pp=1`) | 70.8 MiB/s | 86.2 MiB/s | **91.6–92.3 MiB/s** |
+| 5 conns × 1 × 52 MiB (`trust_pp=1`) | ~73 MiB/s | 94.8 MiB/s | **96.2–96.4 MiB/s** |
+| 1 conn × 20 × 13 MiB (`trust_pp=1`) | 65.2 MiB/s | 70.6 MiB/s | **87.7 MiB/s** |
+| 1 conn × 1 × 260 MiB (`trust_pp=1`) | — | 79.8 MiB/s | **91.2–93.6 MiB/s** |
+| 5 conns × 4 × 13 MiB (`trust_pp=0` safe) | 70.8 MiB/s | 83.6 MiB/s | **87.7 MiB/s** (93.2 on 5×52M) |
+| 1,040 MiB sustained (`perf`, `pp1`) | 70.2 MiB/s (68% CPU) | 86.7 MiB/s (46% CPU) | **88.1 MiB/s (39% CPU)** |
+
 ## Logs
 
 - `../logs/xor-dio-benchmark.txt`
