@@ -1,0 +1,48 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 990  of event 'cpu-clock'
+# Event count (approx.): 9999999900
+#
+# Overhead  Symbol                                     IPC   [IPC Coverage]
+# ........  .........................................  ....................
+#
+    29.80%  [k] cpuidle_enter_state                    -      -
+    25.05%  [k] memcpy                                 -      -
+     5.15%  [k] feroceon_flush_user_cache_range        -      -
+     2.12%  [k] dev_gro_receive                        -      -
+     2.12%  [k] feroceon_range_flush_kern_dcache_area  -      -
+     2.02%  [k] ata_scsi_queuecmd                      -      -
+     1.92%  [k] mv643xx_eth_poll                       -      -
+     1.82%  [k] crc32c                                 -      -
+     1.72%  [k] feroceon_l2_inv_range                  -      -
+     1.62%  [k] napi_gro_frags                         -      -
+     1.62%  [k] tcp_gro_receive                        -      -
+     1.31%  [k] arch_sync_dma_for_device               -      -
+     1.11%  [k] inet_gro_receive                       -      -
+     1.01%  [k] __get_user_pages                       -      -
+     1.01%  [k] follow_page_pte                        -      -
+     0.81%  [k] handle_softirqs                        -      -
+     0.71%  [k] __skb_datagram_iter                    -      -
+     0.71%  [k] gro_pull_from_frag0                    -      -
+     0.71%  [k] napi_pp_put_page                       -      -
+     0.61%  [k] ip_rcv_finish_core                     -      -
+     0.61%  [k] skb_gro_receive                        -      -
+     0.51%  [k] __copy_to_user_memcpy                  -      -
+     0.51%  [k] __netif_receive_skb_list_core          -      -
+     0.51%  [k] tcp_v4_rcv                             -      -
+     0.51%  [k] try_grab_folio                         -      -
+     0.40%  [k] __flush_anon_page                      -      -
+     0.40%  [k] __netif_receive_skb_core.constprop.0   -      -
+     0.40%  [k] finish_task_switch                     -      -
+     0.40%  [k] flush_dcache_folio                     -      -
+     0.40%  [k] ip_rcv_core                            -      -
+     0.40%  [k] memset                                 -      -
+     0.40%  [k] tcp4_gro_receive                       -      -
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

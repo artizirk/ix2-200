@@ -2,10 +2,10 @@
 
 Experimental kernel misc device `/dev/xor_dio` that receives zero-copy pipe/skb
 pages via `splice(pipe → /dev/xor_dio)`, gathers them with the Orion/Kirkwood
-XOR DMA engine (`mv_xor`, `DMA_MEMCPY`) into page-aligned staging pages, and
-submits those pages to an O_DIRECT file with `vfs_iter_write()`. This removes
-the socket-skb → user-buffer `memcpy` and GUP from the `--direct-io` upload
-path of `rust-restic-rest`.
+XOR DMA engine (`mv_xor`, `DMA_MEMCPY`) into a CMA-backed physically contiguous
+staging buffer, and submits the staging pages to an O_DIRECT file with
+`vfs_iter_write()`. This removes the socket-skb → user-buffer `memcpy` and GUP
+from the `--direct-io` upload path of `rust-restic-rest`.
 
 ## Files
 
@@ -15,6 +15,31 @@ path of `rust-restic-rest`.
 - `xor_dio_bench.c` — synthetic device microbenchmark: `vmsplice` aligned
   user pages → pipe → `/dev/xor_dio` vs raw `pwrite(O_DIRECT)` baseline.
 - `Makefile` — out-of-tree module build.
+
+## Requirements
+
+The kernel must have CMA enabled for the physically contiguous uncached staging
+buffer:
+
+```
+CONFIG_CMA=y
+CONFIG_DMA_CMA=y
+CONFIG_CMA_SIZE_MBYTES=32
+```
+
+and the `mv_xor` batch helper patch in `linux/drivers/dma/mv_xor.c` /
+`linux/include/linux/platform_data/dma-mv_xor.h`:
+
+```c
+int mv_xor_memcpy_batch(struct dma_chan *chan,
+                        const struct mv_xor_memcpy_op *ops, unsigned int n,
+                        dma_async_tx_callback callback, void *callback_param,
+                        dma_cookie_t *cookie);
+```
+
+The helper builds and activates the complete descriptor chain under one
+`mv_xor` lock, avoiding per-descriptor dmaengine prep/submit spinlocks and the
+incremental activation race in `mv_xor_tx_submit()`.
 
 ## Device API
 
@@ -34,30 +59,63 @@ ioctl encodings (ARM `asm-generic/ioctl.h`):
 - `XOR_DIO_FINISH = _IO('X', 2)` → `0x5802`
 - `XOR_DIO_RESET = _IO('X', 3)` → `0x5803`
 
-Module parameter: `staging_kb` (default `512`, 16–256 pages of 4 KiB).
+Module parameters:
 
-Implementation notes:
+- `staging_kb` (default `512`, 16–256 pages of 4 KiB): CMA staging size.
+- `trust_pp_pages` (default `0`): opt-in reuse of `page_pool` DMA addresses on
+  source pages without `DMA_TO_DEVICE` cache maintenance. Safe for plain
+  HTTP/TCP RX where the CPU only reads headers; **unsafe for in-place CPU
+  decryption such as kTLS** on page_pool pages. The benchmark results below
+  were measured with `insmod xor_dio.ko trust_pp_pages=1`; with the safe default
+  all source pages are mapped/cleaned `DMA_TO_DEVICE`.
+
+## Implementation notes
 
 - `splice_write` uses exported `pipe_lock()` + `__splice_from_pipe()` with an
-  actor that holds extra `try_get_page()` refs; the pipe lock is dropped before
-  any DMA wait or `vfs_iter_write()`.
-- Pipe buffers are split at source/dest page boundaries into XOR descriptors;
-  chunks `< 128` bytes (XOR minimum) are copied by CPU after DMA before the
-  next dirty-line clean.
-- Source pages are mapped once per compound page per batch (`compound_head()`)
-  with `DMA_TO_DEVICE`; destination staging pages are mapped with
-  `DMA_BIDIRECTIONAL` so CPU-written tiny bytes/padding survive before the
-  next DMA write, then unmapped (cache invalidated) before SATA maps them.
-- Descriptor chains set `DMA_CTRL_ACK` on every descriptor and
-  `DMA_PREP_INTERRUPT` only on the last. Callbacks are cleared on every
-  descriptor before submit because `mv_xor` reuses descriptor slots without
-  clearing callback pointers.
+  actor that holds extra `try_get_page()` refs; collection uses
+  `SPLICE_F_NONBLOCK` so it never sleeps on an empty pipe while holding the
+  per-context mutex. The pipe lock is dropped before any DMA wait or
+  `vfs_iter_write()`.
+- Staging is allocated with `dma_alloc_coherent()` from CMA. On this ARMv5
+  kernel (`HIGHMEM=n`) this returns a physically contiguous, uncached linear
+  mapping: the CPU can zero-pad/copy tail bytes without dirtying cache, XOR
+  writes directly to `staging_dma + dst_off` without per-batch destination
+  `dma_map()/dma_unmap()`, and bvecs use the corresponding `struct page`s.
+- A pipe segment is one XOR descriptor (no 4 KiB destination splitting).
+  Segments are split only if they exceed the source compound-page bounds;
+  pieces `< 128 B` (XOR minimum) are copied by CPU via the uncached staging
+  vaddr after DMA.
+- Source pages: `page_pool` RX pages reuse `page_pool_get_dma_addr()` (no
+  mapping, no cache clean); other pipe pages are mapped `DMA_TO_DEVICE` once
+  per compound page per batch (handles WireGuard/kTLS/user/vmsplice dirty
+  pages). Consecutive segments usually share one compound page; the last
+  `src_maps` entry is checked first.
+- Both available XOR channels (`dma0chan0`, `dma1chan0`) are requested and
+  used round-robin with per-channel mutexes. The batch helper sets
+  `DMA_CTRL_ACK` on every descriptor, clears callback pointers on each reused
+  slot, and sets the completion callback only on the last descriptor.
 - `vfs_iter_write()` submits an `ITER_BVEC` of page-aligned staging pages to
   the target O_DIRECT file, so ext4/XFS see aligned bvecs without a pipe→DIO
   bounce or GUP.
 - `rust-restic-rest --direct-xor` uses this path for large no-verify uploads
   and falls back to the existing `--direct-io` read+pwrite path if
   `/dev/xor_dio` is absent or `SET_TARGET` fails before body consumption.
+
+## Safety fixes from code review
+
+- Batch descriptor construction is all-or-nothing with rollback to
+  `free_slots` on failure (no leaked `allocated_slots`).
+- Timeout/error after hardware was activated poisons the context permanently,
+  pins the module (`try_module_get`) and deliberately leaks the context,
+  mappings and page refs rather than unmapping/freeing pages the XOR engine
+  may still own (avoids the previous UAF / stale callback risk).
+- Partial `vfs_iter_write()` errors poison the context and reset state only on
+  `XOR_DIO_RESET`; retries cannot duplicate a partially written staging block.
+- `XOR_DIO_SET_TARGET` requires a regular non-append O_DIRECT file and rejects
+  the xor_dio device itself to avoid recursive deadlock.
+- `XOR_DIO_FINISH`/`splice_write`/`write_iter` refuse poisoned contexts; flush
+  errors propagate instead of returning positive partial progress.
+- Content-Length > `usize::MAX` is rejected with 413 on the 32-bit target.
 
 ## Build
 
@@ -71,17 +129,12 @@ $PWD/../buildroot/output/host/bin/arm-buildroot-linux-musleabi-gcc -static -O2 \
 $PWD/../buildroot/output/host/bin/arm-buildroot-linux-musleabi-gcc -static -O2 \
   -o xor_dio_bench xor_dio_bench.c
 
-# rust-restic-rest
-make -C ../rust-restic-rest build
+make -C ../rust-restic-rest build profiling
 ```
 
-On the board:
-
-```sh
-mkdir -p /mnt/ssd && mount -t ext4 /dev/sda1 /mnt/ssd
-insmod /tmp/xor_dio.ko staging_kb=512
-/tmp/xor_dio_test /mnt/ssd
-```
+Kernel image with CMA + mv_xor batch helper:
+`buildroot/output/images/ix2-200/uImage.7.4-xordio-cma` (also copied to
+`/tmp/opencode/bootroot/uImage` for TFTP boot).
 
 ## Verification
 
@@ -98,83 +151,77 @@ XFS_TEST_OK
 
 HTTP upload through `rust-restic-rest --direct-xor` of a random
 5,244,114-byte (non-4K-aligned) blob returned 200 and the server file SHA-256
-matched the client payload (`e5ec1653…848e`).
+matched the client payload.
 
 ## Benchmark: before vs after (direct GbE, 260 MiB, 5 conns × 4 × 13 MiB)
 
-Server: profiling/release `rust-restic-rest --no-verify-upload`;
-before = `--direct-io` (read → 1 MiB aligned buffer → `pwrite(O_DIRECT)`),
-after = `--direct-xor` (socket → pipe → `/dev/xor_dio` → O_DIRECT ext4).
-CPU governor `performance`, ext4 4 KiB on `/dev/sda1`.
+Final kernel `7.4-rc7 #7` (CMA 32 MiB + batch cleanup fixes), server release
+binary, `--no-verify-upload`, ext4 4 KiB on `/dev/sda1`, CPU governor
+`performance`, module loaded with `trust_pp_pages=1`.
+Before = `--direct-io` (read → 1 MiB aligned buffer → `pwrite(O_DIRECT)`),
+after = `--direct-xor`.
 
 | Round | `--direct-io` | `--direct-xor` |
 |---|---:|---:|
-| 1 | 71.95 MiB/s | 66.47 MiB/s |
-| 2 | 69.80 MiB/s | 67.94 MiB/s |
-| 3 | 69.98 MiB/s | 67.37 MiB/s |
-| **Mean** | **70.58 MiB/s** | **67.26 MiB/s** |
+| 1 | 72.52 MiB/s | 81.60 MiB/s |
+| 2 | 70.19 MiB/s | 81.95 MiB/s |
+| 3 | 64.28 MiB/s | 81.04 MiB/s |
+| 4 | 69.85 MiB/s | 82.73 MiB/s |
+| 5 | 69.98 MiB/s | 81.84 MiB/s |
+| **Mean** | **69.36 MiB/s** | **81.83 MiB/s** |
 
-The XOR path removes the large `memcpy`, but as implemented is ~4.7% slower
-on this workload. Profiling (520 MiB, 8 s window, 990 samples, `cpu-clock`
-99 Hz) shows where the CPU moved:
+**+18.0% throughput** (median 70.0 vs 81.8 MiB/s, +16.9%) with CMA +
+contiguous staging + `mv_xor_memcpy_batch` (previous version was 67.26 vs
+70.58 MiB/s, -4.7%).
+
+## Perf profile highlights (520 MiB, 10 s window, 990 samples, final kernel #7)
 
 | Symbol | `--direct-io` | `--direct-xor` |
 |---|---:|---:|
-| `cpuidle_enter_state` (idle tail) | 28.48% | 27.58% |
-| `memcpy` | **27.88%** | **1.31%** |
-| `feroceon_flush_user_cache_range` | 4.55% | — |
-| `feroceon_l2_clean_range` | — | 5.86% |
-| `feroceon_l2_inv_range` | 2.93% | 2.63% |
-| `ata_scsi_queuecmd` | 3.23% | 3.64% |
-| `mv_xor_prep_dma_xor` | — | 2.53% |
-| `mv_xor_tx_submit` | — | 2.12% |
-| `mv_chan_slot_cleanup` | — | 3.23% |
-| `xor_dio_splice_write` | — | 4.75% |
-| `arch_sync_dma_for_device` | 0.61% | 1.31% |
-| `splice_to_pipe` / splice helpers | — | ~4% |
-| `dev_gro_receive` + `tcp_gro_receive` + `inet_gro_receive` | ~4.1% | ~4.0% |
+| `cpuidle_enter_state` | 29.49% | 41.72% |
+| `memcpy` | **24.44%** | **1.52%** |
+| `feroceon_flush_user_cache_range` | 5.35% | — |
+| `feroceon_range_flush_kern_dcache_area` | 1.62% | — |
+| `feroceon_l2_clean_range` | — | 2.32% |
+| `feroceon_l2_inv_range` | 2.63% | 1.92% |
+| `ata_scsi_queuecmd` | 1.62% | 2.83% |
+| `mv_xor_memcpy_batch` | — | 4.24% |
+| `mv_chan_slot_cleanup` | — | 1.62% |
+| `xor_dio_splice_write` | — | 1.41% |
+| `splice_to_pipe` / `__splice_segment` | — | 1.21% / 1.21% |
+| `arch_sync_dma_for_device` | 0.51% | — |
+| `mv643xx_eth_poll` | 1.11% | 2.53% |
+| GRO (`inet_gro` + `tcp_gro` + `dev_gro` + `napi_gro_frags` + `skb_gro_receive`) | ~7.9% | ~6.6% |
 
-The removed skb→user `memcpy` (~28% of samples) is largely replaced by:
-
-- per-fragment XOR descriptor creation/submission/cleanup (~8%),
-- VIVT cache maintenance and streaming DMA map/unmap (~8–10%),
-- module splice/refcount/tiny-copy bookkeeping (~7%),
-- `splice_to_pipe`/pipe metadata work.
-
-The staging/descriptor/cache overhead currently equals the CPU copy it
-replaces, so end-to-end throughput is not improved. This is still useful as a
-working baseline for further work:
-
-- bypass dmaengine descriptor allocation (`mv_xor_prep/tx_submit/cleanup`) by
-  building XOR hardware descriptors directly or batching larger chains,
-- use coherent/uncached staging pages to avoid destination cache flush/sync
-  (note: block-layer `sata_mv` still maps staging pages for DMA_TO_DEVICE),
-- larger staging/batch sizes and fewer `splice`/wakeup transitions,
-- skip source cache maintenance only when payload pages are known CPU-clean
-  (unsafe for WireGuard/kTLS without explicit clean).
+Perf-run throughput: before 70.36 MiB/s, after 85.78 MiB/s (+21.9%). The 24%
+`memcpy` is gone; VIVT cache maintenance dropped substantially, and descriptor
+prep/submit collapsed into one `mv_xor_memcpy_batch` symbol. The after profile
+shows much more `cpuidle` (partly the post-transfer tail because the transfer
+is faster), so the path no longer saturates the CPU for the whole transfer.
 
 ## Synthetic device microbenchmark
 
 `xor_dio_bench /mnt/ssd 512 256` (256 MiB, 512 KiB chunks; `vmsplice` aligned
-user pages → pipe → device, compared with raw `pwrite(O_DIRECT)` from the same
-buffer):
+user pages → pipe → device vs raw `pwrite(O_DIRECT)` from the same buffer):
 
 ```text
-pwrite_o_direct     146.42 MiB/s  wall=1.748s cpu=0.728s cpu=2.84 ms/MiB
-xor_dio staging      91.39 MiB/s  wall=2.801s cpu=1.300s cpu=5.08 ms/MiB
+pwrite_o_direct     148.71 MiB/s  wall=1.722s cpu=0.738s cpu=2.88 ms/MiB
+xor_dio staging      95.21 MiB/s  wall=2.689s cpu=1.084s cpu=4.23 ms/MiB
+pwrite_o_direct     149.09 MiB/s  wall=1.717s cpu=0.730s cpu=2.85 ms/MiB
+xor_dio staging      97.82 MiB/s  wall=2.617s cpu=1.084s cpu=4.23 ms/MiB
 ```
 
-The device path costs roughly 2.2 ms/MiB extra CPU over raw O_DIRECT for the
-XOR/cache/staging path even with page-aligned 4 KiB source pages; TCP's
-~1.4 KiB fragments add more descriptor/mapping overhead.
+Previous version: ~91 MiB/s / 5.08 ms/MiB (and ~79-95 with variance). The
+CMA/batch version is ~95-98 MiB/s at ~4.23 ms/MiB, ~1.4 ms/MiB of extra CPU
+over raw O_DIRECT (mostly XOR DMA + block-layer cache maintenance on staging).
 
 ## Logs
 
-Benchmark, microbenchmark, XFS test and perf reports are in `../logs/`:
-
-- `xor-dio-benchmark.txt`
-- `xor-dio-microbench.txt`, `xor-dio-microbench-opt.txt`
-- `xor-dio-xfs-test.txt`
-- `report_before_symbols.txt`, `report_before_comm.txt`
-- `report_after_symbols.txt`, `report_after_comm.txt`
-- `report_afteropt_symbols.txt`, `report_afteropt_comm.txt`
+- `../logs/xor-dio-benchmark.txt`
+- `../logs/xor-dio-microbench-cma.txt`
+- `../logs/xor-dio-functional-test.txt`
+- `../logs/xor-dio-xfs-test.txt`
+- `../logs/report_before_final_{symbols,comm}.txt`
+- `../logs/report_after_final_{symbols,comm}.txt`
+- Earlier CMA logs: `report_{before,after}_cma_*`
+- Older pre-CMA logs: `report_{before,after,afteropt}_*`, `xor-dio-microbench{,-opt}.txt`

@@ -15,6 +15,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const MAX_HEADER: usize = 32 * 1024;
 const SMALL_FILE_LIMIT: u64 = 64 * 1024;
 const IO_BUF_SIZE: usize = 128 * 1024;
+const MAX_UPLOAD: u64 = if (usize::MAX as u64) < (i64::MAX as u64) {
+    usize::MAX as u64 - 4096
+} else {
+    i64::MAX as u64 - 4096
+};
 
 static TEMP_COUNTER: AtomicU32 = AtomicU32::new(0);
 
@@ -391,7 +396,15 @@ impl Conn {
                     return Ok(total);
                 }
                 self.read_fixed_body(size, &mut sink)?;
-                total += size;
+                total = total.checked_add(size).ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidData, "chunked body overflow")
+                })?;
+                if total > MAX_UPLOAD {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "chunked body too large",
+                    ));
+                }
                 let a = self.read_byte()?;
                 let b = self.read_byte()?;
                 if a != b'\r' || b != b'\n' {
@@ -639,6 +652,16 @@ impl Conn {
         kind: Kind,
         id: &str,
     ) -> io::Result<()> {
+        if req
+            .content_length
+            .map(|n| n > MAX_UPLOAD)
+            .unwrap_or(false)
+        {
+            if req.has_body() {
+                self.close = true;
+            }
+            return self.send_empty(413, "");
+        }
         let target = repo::blob_path(base, kind, id);
         match fs::metadata(&target) {
             Ok(_) => {
@@ -857,6 +880,14 @@ impl Conn {
             libc::ioctl(xfd, XOR_DIO_SET_TARGET, &file_fd as *const c_int)
         } < 0
         {
+            /* Device may be a poisoned/old context: drop it so the next
+             * request opens a fresh /dev/xor_dio context.
+             */
+            if let Some(fd) = self.xor_fd.take() {
+                unsafe {
+                    libc::close(fd);
+                }
+            }
             return Ok(None);
         }
 
@@ -946,7 +977,13 @@ impl Conn {
         })();
 
         if result.is_err() {
-            let _ = unsafe { libc::ioctl(xfd, XOR_DIO_RESET, 0 as c_int) };
+            if unsafe { libc::ioctl(xfd, XOR_DIO_RESET, 0 as c_int) } < 0 {
+                if let Some(fd) = self.xor_fd.take() {
+                    unsafe {
+                        libc::close(fd);
+                    }
+                }
+            }
         }
         result.map(Some)
     }
@@ -1380,7 +1417,7 @@ impl Drop for Conn {
 }
 
 fn round_up(v: u64, align: u64) -> u64 {
-    (v + align - 1) & !(align - 1)
+    v.saturating_add(align - 1) & !(align - 1)
 }
 
 fn pwrite_all(fd: c_int, ptr: *const u8, len: usize, offset: u64) -> io::Result<()> {

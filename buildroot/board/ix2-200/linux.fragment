@@ -84,3 +84,8 @@ CONFIG_LEDS_TRIGGER_NETDEV=y
 # UBI/UBIFS for the NAND data partition
 CONFIG_MTD_UBI=y
 CONFIG_UBIFS_FS=y
+
+# CMA for physically contiguous DMA staging buffers (xor_dio)
+CONFIG_CMA=y
+CONFIG_DMA_CMA=y
+CONFIG_CMA_SIZE_MBYTES=32

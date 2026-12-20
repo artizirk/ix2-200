@@ -1,0 +1,45 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 990  of event 'cpu-clock'
+# Event count (approx.): 9999999900
+#
+# Overhead  Symbol                                     IPC   [IPC Coverage]
+# ........  .........................................  ....................
+#
+    29.49%  [k] cpuidle_enter_state                    -      -
+    24.44%  [k] memcpy                                 -      -
+     5.35%  [k] feroceon_flush_user_cache_range        -      -
+     2.63%  [k] feroceon_l2_inv_range                  -      -
+     2.22%  [k] inet_gro_receive                       -      -
+     2.02%  [k] dev_gro_receive                        -      -
+     1.72%  [k] napi_gro_frags                         -      -
+     1.62%  [k] ata_scsi_queuecmd                      -      -
+     1.62%  [k] feroceon_range_flush_kern_dcache_area  -      -
+     1.62%  [k] tcp_gro_receive                        -      -
+     1.52%  [k] __skb_datagram_iter                    -      -
+     1.52%  [k] handle_softirqs                        -      -
+     1.21%  [k] skb_gro_receive                        -      -
+     1.11%  [k] crc32c                                 -      -
+     1.11%  [k] mv643xx_eth_poll                       -      -
+     1.01%  [k] try_grab_folio                         -      -
+     0.81%  [k] rxq_refill                             -      -
+     0.71%  [k] __copy_to_user_memcpy                  -      -
+     0.71%  [k] follow_page_pte                        -      -
+     0.61%  [k] __get_user_pages                       -      -
+     0.61%  [k] tcp_data_queue                         -      -
+     0.51%  [k] __inet_lookup_established              -      -
+     0.51%  [k] arch_sync_dma_for_device               -      -
+     0.51%  [k] ip_rcv_core                            -      -
+     0.51%  [k] tcp4_gro_receive                       -      -
+     0.51%  [k] tcp_ack                                -      -
+     0.40%  [k] finish_task_switch                     -      -
+     0.40%  [k] memset                                 -      -
+     0.40%  [k] tcp_recvmsg_locked                     -      -
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

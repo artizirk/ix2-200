@@ -1,0 +1,50 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 990  of event 'cpu-clock'
+# Event count (approx.): 9999999900
+#
+# Overhead  Symbol                                    IPC   [IPC Coverage]
+# ........  ........................................  ....................
+#
+    41.82%  [k] cpuidle_enter_state                   -      -
+     4.65%  [k] mv_xor_memcpy_batch                   -      -
+     3.94%  [k] ata_scsi_queuecmd                     -      -
+     2.32%  [k] feroceon_l2_clean_range               -      -
+     2.32%  [k] feroceon_l2_inv_range                 -      -
+     2.02%  [k] mv643xx_eth_poll                      -      -
+     2.02%  [k] tcp_gro_receive                       -      -
+     1.92%  [k] dev_gro_receive                       -      -
+     1.82%  [k] inet_gro_receive                      -      -
+     1.62%  [k] memcpy                                -      -
+     1.52%  [k] crc32c                                -      -
+     1.52%  [k] skb_gro_receive                       -      -
+     1.31%  [k] feroceon_range_dma_clean_range        -      -
+     1.31%  [k] finish_task_switch                    -      -
+     1.31%  [k] handle_softirqs                       -      -
+     1.31%  [k] splice_to_pipe                        -      -
+     1.11%  [k] mv_chan_slot_cleanup                  -      -
+     1.11%  [k] xor_dio_splice_write                  -      -
+     0.91%  [k] __splice_segment                      -      -
+     0.91%  [k] napi_gro_frags                        -      -
+     0.81%  [k] rxq_refill                            -      -
+     0.81%  [k] xor_dio_actor                         -      -
+     0.71%  [k] __splice_from_pipe                    -      -
+     0.71%  [k] arch_sync_dma_for_device              -      -
+     0.71%  [k] release_segs                          -      -
+     0.51%  [k] __inet_lookup_established             -      -
+     0.51%  [k] __skb_splice_bits                     -      -
+     0.51%  [k] ip_rcv_finish_core                    -      -
+     0.51%  [k] napi_reuse_skb                        -      -
+     0.51%  [k] tcp_rcv_established                   -      -
+     0.40%  [k] memset                                -      -
+     0.40%  [k] mv_xor_add_io_win                     -      -
+     0.40%  [k] tcp_ack                               -      -
+     0.40%  [k] xas_store                             -      -
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

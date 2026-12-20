@@ -65,9 +65,20 @@ static int bench_pwrite(const char *dir, unsigned char *buf, size_t chunk,
 	c0 = cpu_s();
 	t0 = now_s();
 	while ((size_t)off < total) {
-		ssize_t n = pwrite(fd, buf, chunk, off);
-		if (n != (ssize_t)chunk) {
+		size_t want = total - (size_t)off;
+		ssize_t n;
+
+		if (want > chunk)
+			want = chunk;
+		n = pwrite(fd, buf, want, off);
+		if (n < 0) {
+			if (errno == EINTR)
+				continue;
 			perror("pwrite");
+			ret = -1;
+			break;
+		}
+		if (n == 0) {
 			ret = -1;
 			break;
 		}
@@ -120,12 +131,18 @@ static int bench_xor(const char *dir, unsigned char *buf, size_t chunk,
 		close(xfd);
 		return -1;
 	}
-	fcntl(pfd[1], F_SETPIPE_SZ, (int)(pipe_kb * 1024));
+	if (fcntl(pfd[1], F_SETPIPE_SZ, (int)(pipe_kb * 1024)) < 0) {
+		perror("F_SETPIPE_SZ");
+		/* continue with default pipe size */
+	}
 
 	c0 = cpu_s();
 	t0 = now_s();
 	while (done < total) {
-		ssize_t n = vmsplice(pfd[1], &iov, 1, 0);
+		ssize_t n;
+
+		iov.iov_len = (total - done < chunk) ? total - done : chunk;
+		n = vmsplice(pfd[1], &iov, 1, 0);
 		if (n < 0) {
 			if (errno == EINTR)
 				continue;

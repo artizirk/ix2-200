@@ -162,12 +162,14 @@ the device is absent.
 
 Functionally verified on ext4 and loop-mounted XFS (unaligned chunks,
 non-4K tails, cross-page tiny splits, multi-batch) and by HTTP SHA-256
-verification. As currently implemented it is **not faster** on the 260 MiB /
-5-connection direct-GbE benchmark: mean 67.3 MiB/s vs 70.6 MiB/s for
-`--direct-io`. The 27.9% `memcpy` hot spot disappears, but per-fragment XOR
-descriptor setup/submission/cleanup, VIVT cache maintenance and splice/staging
-bookkeeping replace roughly the same amount of CPU. Details, microbenchmark
-and perf profiles are in `../xor-dio/README.md` and `../logs/`.
+verification. With `CONFIG_CMA` enabled for contiguous staging and the
+`mv_xor_memcpy_batch()` driver helper, the 260 MiB / 5-connection direct-GbE
+benchmark is **81.83 MiB/s vs 69.36 MiB/s** for `--direct-io` (+18.0%, mean of
+5 paired rounds on kernel `7.4-rc7 #7`; module loaded with `trust_pp_pages=1`,
+which is opt-in and not the default). The 24% `memcpy` hot spot is gone;
+remaining CPU is XOR DMA, block-layer SATA cache maintenance, GRO/TCP and
+splice bookkeeping. Details, benchmark, microbenchmark and perf profiles are
+in `../xor-dio/README.md` and `../logs/`.
 
 ### Filesystem block size limitation
 

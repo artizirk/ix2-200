@@ -1,0 +1,5 @@
+Warning: Permanently added '192.168.122.101' (ED25519) to the list of known hosts.
+pwrite_o_direct     148.71 MiB/s  wall=1.722s cpu=0.738s cpu=2.88 ms/MiB
+xor_dio staging      95.21 MiB/s  wall=2.689s cpu=1.084s cpu=4.23 ms/MiB
+pwrite_o_direct     149.09 MiB/s  wall=1.717s cpu=0.730s cpu=2.85 ms/MiB
+xor_dio staging      97.82 MiB/s  wall=2.617s cpu=1.084s cpu=4.23 ms/MiB

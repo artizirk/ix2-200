@@ -130,8 +130,9 @@ static int run_case(const char *name, const char *dir, size_t len,
 
 	if (cross_page_tiny) {
 		/* Put 4000 bytes into staging via write_iter, then splice a
-		 * 200-byte pipe buffer: dest page boundary splits it into a
-		 * 96-byte tiny tail and a 104-byte XOR chunk.
+		 * 300-byte pipe buffer: the legacy 4 KiB boundary split makes
+		 * a 96-byte tiny piece + 204-byte XOR chunk. With a contiguous
+		 * CMA staging buffer the 300-byte segment is now one chunk.
 		 */
 		size_t first = 4000;
 		if (first > len)

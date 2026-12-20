@@ -4,4 +4,9 @@ CASE unaligned_chunks          300000 bytes OK
 CASE tail_12345                 12345 bytes OK
 CASE cross_page_tiny             5000 bytes OK
 CASE multi_batch              1200000 bytes OK
-XFS_TEST_OK
+CASE aligned_64k                65536 bytes OK
+CASE unaligned_chunks          300000 bytes OK
+CASE tail_12345                 12345 bytes OK
+CASE cross_page_tiny             5000 bytes OK
+CASE multi_batch              1200000 bytes OK
+[  217.512119] SGI XFS with security attributes, scrub, repair, no debug enabled

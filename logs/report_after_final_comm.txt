@@ -1,0 +1,21 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 990  of event 'cpu-clock'
+# Event count (approx.): 9999999900
+#
+# Overhead  Command
+# ........  ...............
+#
+    54.65%  rest-prof
+    42.12%  swapper
+     1.41%  ksoftirqd/0
+     1.11%  jbd2/sda1-8
+     0.61%  kworker/0:1H-kb
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

@@ -1,6 +1,10 @@
-tag=before_r1 conns=5 blobs=4 blob=13.0MiB total=260.0MiB time=3.613s rate=71.95 MiB/s
-tag=after_r1 conns=5 blobs=4 blob=13.0MiB total=260.0MiB time=3.912s rate=66.47 MiB/s
-tag=before_r2 conns=5 blobs=4 blob=13.0MiB total=260.0MiB time=3.725s rate=69.80 MiB/s
-tag=after_r2 conns=5 blobs=4 blob=13.0MiB total=260.0MiB time=3.827s rate=67.94 MiB/s
-tag=before_r3 conns=5 blobs=4 blob=13.0MiB total=260.0MiB time=3.715s rate=69.98 MiB/s
-tag=after_r3 conns=5 blobs=4 blob=13.0MiB total=260.0MiB time=3.860s rate=67.37 MiB/s
+tag=before_r1 conns=5 blobs=4 blob=13.0MiB total=260.0MiB time=3.585s rate=72.52 MiB/s
+tag=after_r1 conns=5 blobs=4 blob=13.0MiB total=260.0MiB time=3.186s rate=81.60 MiB/s
+tag=before_r2 conns=5 blobs=4 blob=13.0MiB total=260.0MiB time=3.704s rate=70.19 MiB/s
+tag=after_r2 conns=5 blobs=4 blob=13.0MiB total=260.0MiB time=3.173s rate=81.95 MiB/s
+tag=before_r3 conns=5 blobs=4 blob=13.0MiB total=260.0MiB time=4.045s rate=64.28 MiB/s
+tag=after_r3 conns=5 blobs=4 blob=13.0MiB total=260.0MiB time=3.208s rate=81.04 MiB/s
+tag=before_r4 conns=5 blobs=4 blob=13.0MiB total=260.0MiB time=3.722s rate=69.85 MiB/s
+tag=after_r4 conns=5 blobs=4 blob=13.0MiB total=260.0MiB time=3.143s rate=82.73 MiB/s
+tag=before_r5 conns=5 blobs=4 blob=13.0MiB total=260.0MiB time=3.716s rate=69.98 MiB/s
+tag=after_r5 conns=5 blobs=4 blob=13.0MiB total=260.0MiB time=3.177s rate=81.84 MiB/s
