@@ -53,9 +53,12 @@ bootcmd=if tftpboot ${scriptaddr} boot.scr.uimg; then echo boot.scr.uimg downloa
 ```
 
 - The host currently serves `buildroot/output/images/ix2-200/` with **TFTP-only**
-  `dnsmasq` on `br0` at `192.168.122.11` (no DHCP range); the board uses the
-  static `192.168.122.111` address above. Power-cycle via the WiFi relay at
-  `http://192.168.122.219/`; serial console is `/dev/ttyUSB0` at 115200 8N1 (`bt`).
+  `dnsmasq` on `br0` at `192.168.122.11` (no DHCP range); U-Boot uses the static
+  `192.168.122.111` address above for TFTP. Once Linux boots, `eth1` runs DHCP
+  (`udhcpc`) and gets an address from the LAN DHCP server instead (currently
+  `192.168.122.101`, reachable for SSH as `root`/`root`). Power-cycle via the
+  WiFi relay at `http://192.168.122.219/`; serial console is `/dev/ttyUSB0` at
+  115200 8N1 (`bt`).
 - `boot.scr.uimg` comes from `buildroot/board/ix2-200/boot.cmd`. It sets
   `loadaddr=0x00800000`, `initrdaddr=0x01A00000`, `bootargs=console=ttyS0,115200n8`,
   leaves the U-Boot default 500 ms white power LED blink active, TFTPs `uImage` and `uInitrd`, blinks the blue
@@ -174,7 +177,8 @@ cmake --build pico-kwboot/build -j
   pyserial; `kwboot_debug.py` is dependency-free.
 - Network boot: the current board auto-boots via the NAND U-Boot `bootcmd`
   from TFTP-only `dnsmasq` on `192.168.122.11` serving
-  `buildroot/output/images/ix2-200/` (board static `192.168.122.111`); see
+  `buildroot/output/images/ix2-200/` (U-Boot static `192.168.122.111`; Linux
+  then DHCPs on `eth1`, currently `192.168.122.101`); see
   `buildroot/README.md` for the saved env. `sudo ./bootserver.sh <netdev> <dir>`
   is the older DHCP/TFTP helper on `10.0.0.1/24` and does not match the current
   static env without changing the board env. Debian installer flow is in

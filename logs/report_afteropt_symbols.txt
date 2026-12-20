@@ -1,0 +1,61 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 990  of event 'cpu-clock'
+# Event count (approx.): 9999999900
+#
+# Overhead  Symbol                                    IPC   [IPC Coverage]
+# ........  ........................................  ....................
+#
+    27.58%  [k] cpuidle_enter_state                   -      -
+     5.86%  [k] feroceon_l2_clean_range               -      -
+     4.75%  [k] xor_dio_splice_write                  -      -
+     3.64%  [k] ata_scsi_queuecmd                     -      -
+     3.23%  [k] mv_chan_slot_cleanup                  -      -
+     2.63%  [k] feroceon_l2_inv_range                 -      -
+     2.53%  [k] mv_xor_prep_dma_xor                   -      -
+     2.12%  [k] mv_xor_tx_submit                      -      -
+     2.02%  [k] mv643xx_eth_poll                      -      -
+     1.92%  [k] crc32c                                -      -
+     1.52%  [k] finish_task_switch                    -      -
+     1.52%  [k] splice_to_pipe                        -      -
+     1.41%  [k] dev_gro_receive                       -      -
+     1.41%  [k] skb_gro_receive                       -      -
+     1.41%  [k] tcp_gro_receive                       -      -
+     1.31%  [k] arch_sync_dma_for_device              -      -
+     1.31%  [k] memcpy                                -      -
+     1.21%  [k] __local_bh_enable_ip                  -      -
+     1.21%  [k] inet_gro_receive                      -      -
+     1.11%  [k] __skb_splice_bits                     -      -
+     1.11%  [k] feroceon_range_dma_clean_range        -      -
+     1.11%  [k] release_segs                          -      -
+     1.01%  [k] handle_softirqs                       -      -
+     0.91%  [k] __splice_from_pipe                    -      -
+     0.91%  [k] ip_rcv_finish_core                    -      -
+     0.81%  [k] napi_gro_frags                        -      -
+     0.71%  [k] rxq_refill                            -      -
+     0.71%  [k] tcp_v4_rcv                            -      -
+     0.61%  [k] __inet_lookup_established             -      -
+     0.61%  [k] feroceon_range_dma_flush_range        -      -
+     0.51%  [k] arch_sync_dma_for_cpu                 -      -
+     0.40%  [k] __splice_segment                      -      -
+     0.40%  [k] dma_direct_map_phys                   -      -
+     0.40%  [k] dma_map_phys                          -      -
+     0.40%  [k] free_one_page                         -      -
+     0.40%  [k] generic_pipe_buf_release              -      -
+     0.40%  [k] get_page_from_freelist                -      -
+     0.40%  [k] ip_rcv_core                           -      -
+     0.40%  [k] memset                                -      -
+     0.40%  [k] mv_xor_add_io_win                     -      -
+     0.40%  [k] napi_pp_put_page                      -      -
+     0.40%  [k] napi_reuse_skb                        -      -
+     0.40%  [k] skb_try_coalesce                      -      -
+     0.40%  [k] tcp_ack                               -      -
+     0.40%  [k] xor_dio_actor                         -      -
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

@@ -1,0 +1,20 @@
+[package]
+name = "rust-restic-rest"
+version = "0.1.0"
+edition = "2021"
+description = "Minimal restic REST backend with io_uring zero-copy TCP for ARMv5TE"
+
+[dependencies]
+libc = "=0.2.191"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+[profile.profiling]
+inherits = "release"
+debug = true
+strip = "none"

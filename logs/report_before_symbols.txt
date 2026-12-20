@@ -1,0 +1,45 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 990  of event 'cpu-clock'
+# Event count (approx.): 9999999900
+#
+# Overhead  Symbol                                     IPC   [IPC Coverage]
+# ........  .........................................  ....................
+#
+    28.48%  [k] cpuidle_enter_state                    -      -
+    27.88%  [k] memcpy                                 -      -
+     4.55%  [k] feroceon_flush_user_cache_range        -      -
+     3.23%  [k] ata_scsi_queuecmd                      -      -
+     2.93%  [k] feroceon_l2_inv_range                  -      -
+     1.92%  [k] mv643xx_eth_poll                       -      -
+     1.82%  [k] inet_gro_receive                       -      -
+     1.72%  [k] feroceon_range_flush_kern_dcache_area  -      -
+     1.31%  [k] __get_user_pages                       -      -
+     1.31%  [k] tcp_gro_receive                        -      -
+     1.21%  [k] crc32c                                 -      -
+     1.01%  [k] __copy_to_user_memcpy                  -      -
+     1.01%  [k] dev_gro_receive                        -      -
+     0.91%  [k] try_grab_folio                         -      -
+     0.81%  [k] handle_softirqs                        -      -
+     0.81%  [k] tcp_data_queue                         -      -
+     0.71%  [k] napi_gro_frags                         -      -
+     0.71%  [k] skb_gro_receive                        -      -
+     0.71%  [k] tcp_rcv_established                    -      -
+     0.61%  [k] arch_sync_dma_for_device               -      -
+     0.61%  [k] follow_page_pte                        -      -
+     0.61%  [k] tcp_recvmsg_locked                     -      -
+     0.61%  [k] tcp_v4_rcv                             -      -
+     0.51%  [k] __flush_anon_page                      -      -
+     0.51%  [k] __skb_datagram_iter                    -      -
+     0.51%  [k] _copy_to_iter                          -      -
+     0.40%  [k] finish_task_switch                     -      -
+     0.40%  [k] rxq_refill                             -      -
+     0.40%  [k] tcp_ack                                -      -
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

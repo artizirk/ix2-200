@@ -6,3 +6,5 @@ kirkwood-iomega_ix2_200.dtb
 *.lock
 *.lock~
 tmp*.ps
+__pycache__/
+*.pyc

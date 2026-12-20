@@ -128,7 +128,9 @@ once `uImage` and `uInitrd` are on an ext2/ext4 partition.
   `i2cget`, `i2cset`, `gpiodetect`, `gpioinfo`, `gpioset`, `lsusb`,
   `lspci`, `strace`, `lsof`, `dmesg`, `devmem`, debugfs mounted at
   `/sys/kernel/debug`
-- **Remote access:** Dropbear SSH server/client, serial console
+- **Remote access:** Dropbear SSH server/client with SFTP support (via
+  OpenSSH's `/usr/libexec/sftp-server` helper; OpenSSH's own sshd is removed
+  by `board/ix2-200/post-build.sh`), serial console
 
 Kernel-side debugging/tracing options enabled in
 `linux.fragment`: `PERF_EVENTS`, `FTRACE`, function/function-graph

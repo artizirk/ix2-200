@@ -1,0 +1,1492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rust-restic-rest RX Path — Incoming Packet to Disk</title>
+<style>
+  :root {
+    --bg: #f4f6f9;
+    --card: #ffffff;
+    --ink: #17202a;
+    --muted: #5d6d7e;
+    --line: #dbe2ea;
+    --blue: #2f6fed;
+    --blue-soft: #e8f0fe;
+    --green: #1e8449;
+    --green-soft: #e3f6e8;
+    --orange: #b9770e;
+    --orange-soft: #fff0d5;
+    --red: #c0392b;
+    --red-soft: #fde2e1;
+    --code-bg: #f6f8fa;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.58 system-ui, -apple-system, "Segoe UI", Roboto, "DejaVu Sans", sans-serif;
+  }
+  .wrap { max-width: 1440px; margin: 0 auto; padding: 0 22px 70px; }
+  header.hero {
+    background: linear-gradient(135deg, #0f172a 0%, #172554 48%, #123524 100%);
+    color: #fff;
+    padding: 42px 22px 34px;
+  }
+  .hero-inner { max-width: 1440px; margin: 0 auto; }
+  .eyebrow { letter-spacing: .12em; text-transform: uppercase; font-size: 12px; color: #9ec5ff; font-weight: 700; }
+  h1 { margin: 8px 0 10px; font-size: clamp(28px, 4vw, 44px); line-height: 1.12; letter-spacing: -.02em; }
+  .subtitle { max-width: 1000px; color: #d6e4ff; font-size: 17px; margin: 0 0 20px; }
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pill {
+    background: rgba(255,255,255,.09);
+    border: 1px solid rgba(255,255,255,.18);
+    color: #f1f6ff;
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-family: var(--mono);
+  }
+  nav.toc {
+    position: sticky; top: 0; z-index: 20;
+    background: rgba(244,246,249,.94);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--line);
+    margin: 0 -22px 24px;
+    padding: 10px 22px;
+  }
+  nav.toc .toc-inner { max-width: 1440px; margin: 0 auto; display: flex; gap: 6px; flex-wrap: wrap; }
+  nav.toc a {
+    color: #27415f; text-decoration: none; font-size: 13px; font-weight: 600;
+    padding: 5px 9px; border-radius: 7px;
+  }
+  nav.toc a:hover { background: #e7eef8; color: #0c4a9a; }
+  section { margin: 30px 0; scroll-margin-top: 64px; }
+  h2 { font-size: 25px; margin: 0 0 12px; letter-spacing: -.01em; }
+  h3 { font-size: 18px; margin: 24px 0 8px; }
+  h4 { font-size: 15px; margin: 16px 0 6px; }
+  p { margin: 8px 0 12px; }
+  code, pre { font-family: var(--mono); }
+  code { background: var(--code-bg); color: #17202a; border: 1px solid #e4e9ef; border-radius: 4px; padding: 1px 5px; font-size: .9em; }
+  pre { background: #101820; color: #e6edf3; padding: 14px 16px; border-radius: 9px; overflow-x: auto; font-size: 12.5px; line-height: 1.5; }
+  pre code { background: transparent; border: 0; padding: 0; color: inherit; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 13px;
+    padding: 22px 24px; box-shadow: 0 1px 2px rgba(16,24,32,.04);
+  }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+  .callout {
+    border-left: 5px solid var(--blue); background: #f7faff;
+    border-radius: 10px; padding: 14px 18px; margin: 14px 0;
+  }
+  .callout.red { border-color: var(--red); background: #fff7f6; }
+  .callout.orange { border-color: var(--orange); background: #fffdf7; }
+  .callout.green { border-color: var(--green); background: #f7fdf9; }
+  .callout strong.title { display: block; margin-bottom: 3px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 10px 0 0; font-size: 13px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { width: 13px; height: 13px; border-radius: 3px; border: 1px solid rgba(0,0,0,.15); display: inline-block; }
+  .swatch.green { background: var(--green-soft); border-color: var(--green); }
+  .swatch.orange { background: var(--orange-soft); border-color: var(--orange); }
+  .swatch.red { background: var(--red-soft); border-color: var(--red); }
+  .swatch.blue { background: var(--blue-soft); border-color: var(--blue); }
+  figure { margin: 18px 0; }
+  figcaption { color: var(--muted); font-size: 13px; margin-top: 8px; }
+  .diagram-scroll {
+    overflow-x: auto; background: #fff; border: 1px solid var(--line);
+    border-radius: 12px; padding: 10px;
+  }
+  .diagram-scroll svg { display: block; width: 100%; min-width: 1120px; height: auto; }
+  .diagram-scroll.branches svg { min-width: 1280px; }
+  .chart-wrap { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .chart-wrap svg { display: block; width: 100%; height: auto; }
+  .chart-title { font-size: 14px; font-weight: 700; margin: 0 0 4px; }
+  .chart-sub { color: var(--muted); font-size: 12px; margin: 0 0 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { border-bottom: 1px solid var(--line); padding: 9px 10px; text-align: left; vertical-align: top; }
+  th { background: #f0f4f8; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #3d5268; }
+  tr:last-child td { border-bottom: 0; }
+  .table-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; white-space: nowrap; }
+  .tag.red { color: #8f2319; background: var(--red-soft); border: 1px solid #f0b4ad; }
+  .tag.orange { color: #7a4e05; background: var(--orange-soft); border: 1px solid #ecc98d; }
+  .tag.green { color: #145c32; background: var(--green-soft); border: 1px solid #a8dfb8; }
+  .tag.blue { color: #184fa5; background: var(--blue-soft); border: 1px solid #b8d0fa; }
+  .stage {
+    border: 1px solid var(--line); border-radius: 12px; background: #fff; padding: 18px 20px;
+    margin: 14px 0; position: relative;
+  }
+  .stage::before {
+    content: attr(data-step); position: absolute; right: 16px; top: 12px;
+    font-family: var(--mono); font-size: 12px; color: #97a6b5; font-weight: 700;
+  }
+  .stage h3 { margin-top: 0; }
+  .kv { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
+  .kv span { font-size: 12px; background: #f4f7fa; border: 1px solid #e0e7ee; border-radius: 6px; padding: 2px 7px; font-family: var(--mono); color: #33485d; }
+  ul, ol { margin-top: 6px; padding-left: 22px; }
+  li { margin: 4px 0; }
+  .small { font-size: 13px; color: var(--muted); }
+  .profile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .profile-card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .profile-card h4 { margin: 0 0 2px; }
+  .profile-card .small { margin: 0 0 8px; }
+  .profile-card svg { width: 100%; height: auto; display: block; }
+  .footnote { font-size: 12px; color: var(--muted); margin-top: 10px; }
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 850px) { .two-col { grid-template-columns: 1fr; } }
+  @media print {
+    nav.toc { display: none; }
+    body { background: #fff; }
+    .card, .stage, .chart-wrap { box-shadow: none; break-inside: avoid; }
+    .diagram-scroll { overflow: visible; }
+    .diagram-scroll svg { min-width: 0; }
+  }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="hero-inner">
+    <div class="eyebrow">Iomega StorCenter ix2-200 · receive-path deep dive</div>
+    <h1>rust-restic-rest: Incoming Packet → Disk</h1>
+    <p class="subtitle">
+      Where every byte goes from the GbE wire through <code>mv643xx_eth</code>, page_pool,
+      <code>napi_gro_frags()</code>, software GRO and the TCP stack, into the Rust REST server,
+      and out through ext4/XFS to the SATA SSD — with the current CPU and copy bottlenecks highlighted.
+    </p>
+    <div class="pills">
+      <span class="pill">Marvell Kirkwood 88F6281</span>
+      <span class="pill">1× Feroceon 88FR131 · ARMv5TE · 1 GHz</span>
+      <span class="pill">VIVT caches · 256 MB RAM</span>
+      <span class="pill">Linux 7.4-rc7 ix2-200 #5</span>
+      <span class="pill">rust-restic-rest · one thread / TCP connection</span>
+      <span class="pill">ext4 /dev/sda1 · SATA II SSD</span>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+<nav class="toc" aria-label="Contents">
+  <div class="toc-inner">
+    <a href="#summary">Summary</a>
+    <a href="#throughput">Throughput</a>
+    <a href="#overview">End-to-end diagram</a>
+    <a href="#rx-stack">RX stack</a>
+    <a href="#server">Server branches</a>
+    <a href="#branches">Branch diagram</a>
+    <a href="#copy-ledger">Copy ledger</a>
+    <a href="#bottlenecks">Bottlenecks</a>
+    <a href="#profiles">CPU profiles</a>
+    <a href="#xor">XOR DMA note</a>
+    <a href="#appendix">Source map</a>
+  </div>
+</nav>
+
+<section id="summary">
+  <div class="card">
+    <h2>At a glance</h2>
+    <div class="callout red">
+      <strong class="title">The upload path is CPU-bound on the single 1 GHz ARMv5TE core, not disk-bound.</strong>
+      The SSD can sustain ~270–282 MiB/s sequentially, while direct-GbE <code>rust-restic-rest</code> uploads
+      reach ~66.4 MiB/s (no-verify, O_DIRECT) or ~47.4 MiB/s (no-verify, buffered splice). The remaining
+      gap is mostly payload copy CPU (<code>read()</code> or pipe→page-cache <code>memcpy</code>),
+      VIVT cache maintenance, software GRO/TCP stack work, and — for default verified uploads — SHA-256.
+    </div>
+    <div class="grid-3">
+      <div class="callout green" style="margin:0">
+        <strong class="title">Zero-copy parts</strong>
+        NIC DMA → page_pool pages, <code>napi_gro_frags()</code> GRO payload aggregation,
+        <code>splice(socket → pipe)</code>, and the restore path (<code>splice(file → pipe → socket)</code>)
+        do not copy payload bytes.
+      </div>
+      <div class="callout orange" style="margin:0">
+        <strong class="title">Main CPU costs</strong>
+        The <code>memcpy</code> symbol is the largest hot spot: ~47% of raw iperf RX samples
+        (copy to user) and ~14.5–17.7% in upload profiles (skb→user or pipe→page-cache).
+        GRO/TCP metadata processing is ~9.5% in raw RX; VIVT cache maintenance is several percent.
+      </div>
+      <div class="callout red" style="margin:0">
+        <strong class="title">Default verified upload ceiling</strong>
+        SHA-256 in userspace OpenSSL is 56–62% of samples on verified uploads and caps throughput at
+        ~12.9 MiB/s. <code>--no-verify-upload</code> avoids that ceiling (~3× faster).
+      </div>
+    </div>
+    <div class="legend" aria-label="Diagram colour legend">
+      <span><i class="swatch green"></i> zero-copy / fast</span>
+      <span><i class="swatch orange"></i> CPU / cache / metadata overhead</span>
+      <span><i class="swatch red"></i> hot payload copy or CPU ceiling</span>
+      <span><i class="swatch blue"></i> control / queue / filesystem bookkeeping</span>
+    </div>
+  </div>
+</section>
+
+<section id="throughput">
+  <div class="card">
+    <h2>Measured throughput snapshot</h2>
+    <p class="small">
+      1.019 GiB restic dataset (1 GiB random file + 5,000 × 4 KiB files), restic 0.20.0 on host,
+      direct GbE, ext4 4 KiB on <code>/dev/sda1</code>, CPU governor <code>performance</code>.
+      Restore and unverified uploads use the optimized <code>uImage.7.4-wgopt</code>/current
+      <code>7.4-rc7</code> path; verified figure is the 7.4/6.18 measurement where SHA-256 dominates.
+    </p>
+    <div class="chart-wrap">
+      <svg viewBox="0 0 880 258" role="img" aria-label="Throughput comparison chart">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="0" y="14" font-family="DejaVu Sans, sans-serif" font-size="12" font-weight="700" fill="#17202a">Throughput on direct GbE (MiB/s, 1.019 GiB dataset, restic 0.20)</text>
+<line x1="300.0" y1="30" x2="300.0" y2="214" stroke="#e3e9ef" stroke-width="1"/>
+<text x="300.0" y="230" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="10" fill="#5d6d7e">0</text>
+<line x1="376.4" y1="30" x2="376.4" y2="214" stroke="#e3e9ef" stroke-width="1"/>
+<text x="376.4" y="230" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="10" fill="#5d6d7e">20</text>
+<line x1="452.7" y1="30" x2="452.7" y2="214" stroke="#e3e9ef" stroke-width="1"/>
+<text x="452.7" y="230" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="10" fill="#5d6d7e">40</text>
+<line x1="529.1" y1="30" x2="529.1" y2="214" stroke="#e3e9ef" stroke-width="1"/>
+<text x="529.1" y="230" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="10" fill="#5d6d7e">60</text>
+<line x1="605.5" y1="30" x2="605.5" y2="214" stroke="#e3e9ef" stroke-width="1"/>
+<text x="605.5" y="230" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="10" fill="#5d6d7e">80</text>
+<line x1="681.8" y1="30" x2="681.8" y2="214" stroke="#e3e9ef" stroke-width="1"/>
+<text x="681.8" y="230" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="10" fill="#5d6d7e">100</text>
+<text x="510.0" y="248" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="10" fill="#5d6d7e">MiB/s</text>
+<g><title>Restore (splice GET): 99.6 MiB/s · 10.5 s</title>
+<text x="0" y="50" font-family="DejaVu Sans, sans-serif" font-size="12" fill="#17202a">Restore (splice GET)</text>
+<text x="0" y="65" font-family="DejaVu Sans, sans-serif" font-size="10" fill="#5d6d7e">99.6 MiB/s · 10.5 s</text>
+<rect x="300" y="37" width="420" height="22" rx="3" fill="#edf2f7"/>
+<rect x="300" y="37" width="380.29" height="22" rx="3" fill="#2e9e5b"/>
+<text x="687.3" y="53" font-family="DejaVu Sans, sans-serif" font-size="11.5" font-weight="700" fill="#17202a">99.6</text>
+</g>
+<g><title>Upload: O_DIRECT, no-verify: 66.4 MiB/s · 15.7 s</title>
+<text x="0" y="96" font-family="DejaVu Sans, sans-serif" font-size="12" fill="#17202a">Upload: O_DIRECT, no-verify</text>
+<text x="0" y="111" font-family="DejaVu Sans, sans-serif" font-size="10" fill="#5d6d7e">66.4 MiB/s · 15.7 s</text>
+<rect x="300" y="83" width="420" height="22" rx="3" fill="#edf2f7"/>
+<rect x="300" y="83" width="253.53" height="22" rx="3" fill="#2f6fed"/>
+<text x="560.5" y="99" font-family="DejaVu Sans, sans-serif" font-size="11.5" font-weight="700" fill="#17202a">66.4</text>
+</g>
+<g><title>Upload: buffered splice, no-verify: 47.4 MiB/s · 22.0 s</title>
+<text x="0" y="142" font-family="DejaVu Sans, sans-serif" font-size="12" fill="#17202a">Upload: buffered splice, no-verify</text>
+<text x="0" y="157" font-family="DejaVu Sans, sans-serif" font-size="10" fill="#5d6d7e">47.4 MiB/s · 22.0 s</text>
+<rect x="300" y="129" width="420" height="22" rx="3" fill="#edf2f7"/>
+<rect x="300" y="129" width="180.98" height="22" rx="3" fill="#d68910"/>
+<text x="488.0" y="145" font-family="DejaVu Sans, sans-serif" font-size="11.5" font-weight="700" fill="#17202a">47.4</text>
+</g>
+<g><title>Upload: verified (SHA-256): 12.9 MiB/s · 81.2 s</title>
+<text x="0" y="188" font-family="DejaVu Sans, sans-serif" font-size="12" fill="#17202a">Upload: verified (SHA-256)</text>
+<text x="0" y="203" font-family="DejaVu Sans, sans-serif" font-size="10" fill="#5d6d7e">12.9 MiB/s · 81.2 s</text>
+<rect x="300" y="175" width="420" height="22" rx="3" fill="#edf2f7"/>
+<rect x="300" y="175" width="49.25" height="22" rx="3" fill="#c0392b"/>
+<text x="356.3" y="191" font-family="DejaVu Sans, sans-serif" font-size="11.5" font-weight="700" fill="#17202a">12.9</text>
+</g>
+</svg>
+    </div>
+    <div class="grid-2" style="margin-top:14px">
+      <div class="callout green" style="margin:0">
+        <strong class="title">Restore is already near the practical ceiling</strong>
+        <code>99.6 MiB/s</code> with io_uring splice file → pipe → TCP socket. 99.6%+ of samples are in
+        kernel splice/SATA/network/cache paths; payload <code>memcpy</code> is only ~2.7%.
+      </div>
+      <div class="callout orange" style="margin:0">
+        <strong class="title">Upload has one extra full-payload CPU copy</strong>
+        <code>66.4 MiB/s</code> O_DIRECT (read into user buffer, then direct BIO) vs
+        <code>47.4 MiB/s</code> buffered splice (pipe → page cache copy + writeback).
+        Both are far below the GbE line rate (~117 MiB/s) and SATA ceiling (~270–282 MiB/s).
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="overview">
+  <div class="card">
+    <h2>End-to-end receive path</h2>
+    <p>
+      This is the current data path for a large blob upload over a direct GbE connection. Colours mark
+      where CPU is spent and which steps are zero-copy. Numbers in the nodes are measured CPU shares
+      from the recorded profiles (see <a href="#profiles">CPU profiles</a>).
+    </p>
+    <figure>
+      <div class="diagram-scroll">
+        <!-- Generated by graphviz version 16.1.3 (0)
+ -->
+<svg role="img" aria-label="End-to-end rust-restic-rest receive path diagram" width="1456pt" height="1055pt"
+ viewBox="0.00 0.00 1456.00 1055.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="ov-graph0" class="graph" transform="scale(1 1) rotate(0) translate(10.8 1043.89)">
+<title>rxpath</title>
+<polygon fill="white" stroke="none" points="-10.8,10.8 -10.8,-1043.89 1444.8,-1043.89 1444.8,10.8 -10.8,10.8"/>
+<g id="ov-clust1" class="cluster">
+<title>cluster_host</title>
+<path fill="#fbfcfd" stroke="#aeb6bf" d="M1068,-952.34C1068,-952.34 1226,-952.34 1226,-952.34 1232,-952.34 1238,-958.34 1238,-964.34 1238,-964.34 1238,-1013.09 1238,-1013.09 1238,-1019.09 1232,-1025.09 1226,-1025.09 1226,-1025.09 1068,-1025.09 1068,-1025.09 1062,-1025.09 1056,-1019.09 1056,-1013.09 1056,-1013.09 1056,-964.34 1056,-964.34 1056,-958.34 1062,-952.34 1068,-952.34"/>
+<text xml:space="preserve" text-anchor="start" x="1082.88" y="-1012.59" font-family="DejaVu Sans" font-weight="bold" font-size="10.00">Host: restic 0.20 client</text>
+</g>
+<g id="ov-clust2" class="cluster">
+<title>cluster_nic</title>
+<path fill="#fbfcfd" stroke="#aeb6bf" d="M1046,-534.31C1046,-534.31 1414,-534.31 1414,-534.31 1420,-534.31 1426,-540.31 1426,-546.31 1426,-546.31 1426,-923.34 1426,-923.34 1426,-929.34 1420,-935.34 1414,-935.34 1414,-935.34 1046,-935.34 1046,-935.34 1040,-935.34 1034,-929.34 1034,-923.34 1034,-923.34 1034,-546.31 1034,-546.31 1034,-540.31 1040,-534.31 1046,-534.31"/>
+<text xml:space="preserve" text-anchor="start" x="1119.75" y="-922.84" font-family="DejaVu Sans" font-weight="bold" font-size="10.00">Wire + NIC: mv643xx_eth (RX queue 0)</text>
+</g>
+<g id="ov-clust3" class="cluster">
+<title>cluster_stack</title>
+<path fill="#fbfcfd" stroke="#aeb6bf" d="M264,-634.31C264,-634.31 1014,-634.31 1014,-634.31 1020,-634.31 1026,-640.31 1026,-646.31 1026,-646.31 1026,-776.59 1026,-776.59 1026,-782.59 1020,-788.59 1014,-788.59 1014,-788.59 264,-788.59 264,-788.59 258,-788.59 252,-782.59 252,-776.59 252,-776.59 252,-646.31 252,-646.31 252,-640.31 258,-634.31 264,-634.31"/>
+<text xml:space="preserve" text-anchor="start" x="481.88" y="-776.09" font-family="DejaVu Sans" font-weight="bold" font-size="10.00">Linux network stack (single 1 GHz Feroceon core, VIVT)</text>
+</g>
+<g id="ov-clust4" class="cluster">
+<title>cluster_rust</title>
+<path fill="#fbfcfd" stroke="#aeb6bf" d="M20,-220.39C20,-220.39 794,-220.39 794,-220.39 800,-220.39 806,-226.39 806,-232.39 806,-232.39 806,-595.06 806,-595.06 806,-601.06 800,-607.06 794,-607.06 794,-607.06 20,-607.06 20,-607.06 14,-607.06 8,-601.06 8,-595.06 8,-595.06 8,-232.39 8,-232.39 8,-226.39 14,-220.39 20,-220.39"/>
+<text xml:space="preserve" text-anchor="start" x="210.5" y="-594.56" font-family="DejaVu Sans" font-weight="bold" font-size="10.00">Userspace: rust&#45;restic&#45;rest (one blocking thread per TCP connection)</text>
+</g>
+<g id="ov-clust5" class="cluster">
+<title>cluster_direct</title>
+<path fill="#fff7f6" stroke="#c0392b" stroke-dasharray="5,2" d="M270,-228.39C270,-228.39 508,-228.39 508,-228.39 514,-228.39 520,-234.39 520,-240.39 520,-240.39 520,-372.42 520,-372.42 520,-378.42 514,-384.42 508,-384.42 508,-384.42 270,-384.42 270,-384.42 264,-384.42 258,-378.42 258,-372.42 258,-372.42 258,-240.39 258,-240.39 258,-234.39 264,-228.39 270,-228.39"/>
+<text xml:space="preserve" text-anchor="start" x="304.25" y="-372.87" font-family="DejaVu Sans" font-weight="bold" font-size="9.00">O_DIRECT path (fastest no&#45;verify)</text>
+</g>
+<g id="ov-clust6" class="cluster">
+<title>cluster_splice</title>
+<path fill="#fffdf7" stroke="#d68910" stroke-dasharray="5,2" d="M28,-228.39C28,-228.39 238,-228.39 238,-228.39 244,-228.39 250,-234.39 250,-240.39 250,-240.39 250,-367.92 250,-367.92 250,-373.92 244,-379.92 238,-379.92 238,-379.92 28,-379.92 28,-379.92 22,-379.92 16,-373.92 16,-367.92 16,-367.92 16,-240.39 16,-240.39 16,-234.39 22,-228.39 28,-228.39"/>
+<text xml:space="preserve" text-anchor="start" x="27.62" y="-368.37" font-family="DejaVu Sans" font-weight="bold" font-size="9.00">Buffered splice path (large, no O_DIRECT)</text>
+</g>
+<g id="ov-clust7" class="cluster">
+<title>cluster_fs</title>
+<path fill="#fbfcfd" stroke="#aeb6bf" d="M282,-8C282,-8 496,-8 496,-8 502,-8 508,-14 508,-20 508,-20 508,-191.39 508,-191.39 508,-197.39 502,-203.39 496,-203.39 496,-203.39 282,-203.39 282,-203.39 276,-203.39 270,-197.39 270,-191.39 270,-191.39 270,-20 270,-20 270,-14 276,-8 282,-8"/>
+<text xml:space="preserve" text-anchor="start" x="328.62" y="-190.89" font-family="DejaVu Sans" font-weight="bold" font-size="10.00">Filesystem + storage</text>
+</g>
+<!-- host_post -->
+<g id="ov-node1" class="node">
+<title>host_post</title>
+<path fill="#e8f0fe" stroke="#2f6fed" stroke-width="1.2" d="M1218.33,-996.34C1218.33,-996.34 1075.67,-996.34 1075.67,-996.34 1069.67,-996.34 1063.67,-990.34 1063.67,-984.34 1063.67,-984.34 1063.67,-972.34 1063.67,-972.34 1063.67,-966.34 1069.67,-960.34 1075.67,-960.34 1075.67,-960.34 1218.33,-960.34 1218.33,-960.34 1224.33,-960.34 1230.33,-966.34 1230.33,-972.34 1230.33,-972.34 1230.33,-984.34 1230.33,-984.34 1230.33,-990.34 1224.33,-996.34 1218.33,-996.34"/>
+<text xml:space="preserve" text-anchor="start" x="1115.5" y="-979.34" font-family="DejaVu Sans" font-weight="bold" font-size="10.00" fill="#17202a">HTTP POST</text>
+<text xml:space="preserve" text-anchor="start" x="1070.88" y="-970.29" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">data/&lt;xx&gt;/&lt;id&gt;, 5 parallel conns</text>
+</g>
+<!-- wire -->
+<g id="ov-node2" class="node">
+<title>wire</title>
+<path fill="#e8f0fe" stroke="#2f6fed" stroke-width="1.2" d="M1214.2,-906.59C1214.2,-906.59 1079.8,-906.59 1079.8,-906.59 1073.8,-906.59 1067.8,-900.59 1067.8,-894.59 1067.8,-894.59 1067.8,-882.59 1067.8,-882.59 1067.8,-876.59 1073.8,-870.59 1079.8,-870.59 1079.8,-870.59 1214.2,-870.59 1214.2,-870.59 1220.2,-870.59 1226.2,-876.59 1226.2,-882.59 1226.2,-882.59 1226.2,-894.59 1226.2,-894.59 1226.2,-900.59 1220.2,-906.59 1214.2,-906.59"/>
+<text xml:space="preserve" text-anchor="start" x="1121.5" y="-889.59" font-family="DejaVu Sans" font-weight="bold" font-size="10.00" fill="#17202a">GbE wire</text>
+<text xml:space="preserve" text-anchor="start" x="1075" y="-880.54" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">MTU 1500, ~117 MiB/s line rate</text>
+</g>
+<!-- host_post&#45;&gt;wire -->
+<g id="ov-edge1" class="edge">
+<title>host_post&#45;&gt;wire</title>
+<path fill="none" stroke="#566573" stroke-width="1.3" d="M1147,-960C1147,-947.38 1147,-930.07 1147,-915.77"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.3" points="1149.45,-915.86 1147,-908.86 1144.55,-915.86 1149.45,-915.86"/>
+</g>
+<!-- irq -->
+<g id="ov-node3" class="node">
+<title>irq</title>
+<path fill="#e8f0fe" stroke="#2f6fed" stroke-width="1.2" d="M1205.58,-845.59C1205.58,-845.59 1088.42,-845.59 1088.42,-845.59 1082.42,-845.59 1076.42,-839.59 1076.42,-833.59 1076.42,-833.59 1076.42,-821.59 1076.42,-821.59 1076.42,-815.59 1082.42,-809.59 1088.42,-809.59 1088.42,-809.59 1205.58,-809.59 1205.58,-809.59 1211.58,-809.59 1217.58,-815.59 1217.58,-821.59 1217.58,-821.59 1217.58,-833.59 1217.58,-833.59 1217.58,-839.59 1211.58,-845.59 1205.58,-845.59"/>
+<text xml:space="preserve" text-anchor="start" x="1094.5" y="-828.59" font-family="DejaVu Sans" font-weight="bold" font-size="10.00" fill="#17202a">mv643xx_eth_irq()</text>
+<text xml:space="preserve" text-anchor="start" x="1083.62" y="-819.54" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">NAPI poll budget / SOFtimer</text>
+</g>
+<!-- wire&#45;&gt;irq -->
+<g id="ov-edge2" class="edge">
+<title>wire&#45;&gt;irq</title>
+<path fill="none" stroke="#566573" stroke-width="1.3" d="M1147,-870.21C1147,-865.33 1147,-859.92 1147,-854.65"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.3" points="1149.45,-855.02 1147,-848.02 1144.55,-855.02 1149.45,-855.02"/>
+</g>
+<!-- rxproc -->
+<g id="ov-node4" class="node">
+<title>rxproc</title>
+<path fill="#e8f0fe" stroke="#2f6fed" stroke-width="1.2" d="M1204.45,-755.02C1204.45,-755.02 1089.55,-755.02 1089.55,-755.02 1083.55,-755.02 1077.55,-749.02 1077.55,-743.02 1077.55,-743.02 1077.55,-731.02 1077.55,-731.02 1077.55,-725.02 1083.55,-719.02 1089.55,-719.02 1089.55,-719.02 1204.45,-719.02 1204.45,-719.02 1210.45,-719.02 1216.45,-725.02 1216.45,-731.02 1216.45,-731.02 1216.45,-743.02 1216.45,-743.02 1216.45,-749.02 1210.45,-755.02 1204.45,-755.02"/>
+<text xml:space="preserve" text-anchor="start" x="1108" y="-738.02" font-family="DejaVu Sans" font-weight="bold" font-size="10.00" fill="#17202a">rxq_process()</text>
+<text xml:space="preserve" text-anchor="start" x="1084.75" y="-728.97" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">one descriptor = one frame</text>
+</g>
+<!-- irq&#45;&gt;rxproc -->
+<g id="ov-edge3" class="edge">
+<title>irq&#45;&gt;rxproc</title>
+<path fill="none" stroke="#566573" stroke-width="1.3" d="M1147,-809.09C1147,-796.35 1147,-778.88 1147,-764.45"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.3" points="1149.45,-764.45 1147,-757.45 1144.55,-764.45 1149.45,-764.45"/>
+</g>
+<!-- pagepool -->
+<g id="ov-node5" class="node">
+<title>pagepool</title>
+<path fill="#e3f6e8" stroke="#1e8449" stroke-width="1.2" d="M1225.83,-678.95C1225.83,-678.95 1056.17,-678.95 1056.17,-678.95 1050.17,-678.95 1044.17,-672.95 1044.17,-666.95 1044.17,-666.95 1044.17,-654.31 1044.17,-654.31 1044.17,-648.31 1050.17,-642.31 1056.17,-642.31 1056.17,-642.31 1225.83,-642.31 1225.83,-642.31 1231.83,-642.31 1237.83,-648.31 1237.83,-654.31 1237.83,-654.31 1237.83,-666.95 1237.83,-666.95 1237.83,-672.95 1231.83,-678.95 1225.83,-678.95"/>
+<text xml:space="preserve" text-anchor="start" x="1102.38" y="-666.13" font-family="DejaVu Sans" font-weight="bold" font-size="10.00" fill="#17202a">page_pool RX</text>
+<text xml:space="preserve" text-anchor="start" x="1060" y="-657.08" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">order&#45;3 32 KiB page → 1632 B frags</text>
+<text xml:space="preserve" text-anchor="start" x="1051.38" y="-648.08" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">NIC DMA writes frame; 2 B prefix + FCS</text>
+</g>
+<!-- rxproc&#45;&gt;pagepool -->
+<g id="ov-edge4" class="edge">
+<title>rxproc&#45;&gt;pagepool</title>
+<path fill="none" stroke="#566573" stroke-width="1.3" d="M1145.61,-718.77C1144.88,-709.7 1143.96,-698.38 1143.14,-688.22"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.3" points="1145.59,-688.05 1142.58,-681.27 1140.7,-688.44 1145.59,-688.05"/>
+</g>
+<!-- refill -->
+<g id="ov-node6" class="node">
+<title>refill</title>
+<path fill="#e3f6e8" stroke="#1e8449" stroke-width="1.2" d="M1405.83,-578.31C1405.83,-578.31 1254.17,-578.31 1254.17,-578.31 1248.17,-578.31 1242.17,-572.31 1242.17,-566.31 1242.17,-566.31 1242.17,-554.31 1242.17,-554.31 1242.17,-548.31 1248.17,-542.31 1254.17,-542.31 1254.17,-542.31 1405.83,-542.31 1405.83,-542.31 1411.83,-542.31 1417.83,-548.31 1417.83,-554.31 1417.83,-554.31 1417.83,-566.31 1417.83,-566.31 1417.83,-572.31 1411.83,-578.31 1405.83,-578.31"/>
+<text xml:space="preserve" text-anchor="start" x="1299.62" y="-561.31" font-family="DejaVu Sans" font-weight="bold" font-size="10.00" fill="#17202a">rxq_refill()</text>
+<text xml:space="preserve" text-anchor="start" x="1249.38" y="-552.26" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">DMA&#45;address buffers, recycle pages</text>
+</g>
+<!-- pagepool&#45;&gt;refill -->
+<g id="ov-edge6" class="edge">
+<title>pagepool&#45;&gt;refill</title>
+<path fill="none" stroke="#566573" stroke-width="1.3" stroke-dasharray="5,2" d="M1183.16,-637.7C1217.29,-619.94 1264.73,-595.27 1296.35,-578.82"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.3" points="1182.05,-635.51 1176.97,-640.92 1184.31,-639.86 1182.05,-635.51"/>
+<text xml:space="preserve" text-anchor="middle" x="1233.93" y="-617.76" font-family="DejaVu Sans" font-size="9.00">refill</text>
+</g>
+<!-- grofrag -->
+<g id="ov-node7" class="node">
+<title>grofrag</title>
+<path fill="#e3f6e8" stroke="#1e8449" stroke-width="1.2" d="M1210.45,-578.31C1210.45,-578.31 1053.55,-578.31 1053.55,-578.31 1047.55,-578.31 1041.55,-572.31 1041.55,-566.31 1041.55,-566.31 1041.55,-554.31 1041.55,-554.31 1041.55,-548.31 1047.55,-542.31 1053.55,-542.31 1053.55,-542.31 1210.45,-542.31 1210.45,-542.31 1216.45,-542.31 1222.45,-548.31 1222.45,-554.31 1222.45,-554.31 1222.45,-566.31 1222.45,-566.31 1222.45,-572.31 1216.45,-578.31 1210.45,-578.31"/>
+<text xml:space="preserve" text-anchor="start" x="1085.12" y="-561.31" font-family="DejaVu Sans" font-weight="bold" font-size="10.00" fill="#17202a">napi_gro_frags()</text>
+<text xml:space="preserve" text-anchor="start" x="1048.75" y="-552.26" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">attach page_pool frag directly to skb</text>
+</g>
+<!-- pagepool&#45;&gt;grofrag -->
+<g id="ov-edge5" class="edge">
+<title>pagepool&#45;&gt;grofrag</title>
+<path fill="none" stroke="#566573" stroke-width="1.3" d="M1139.39,-642.05C1138,-626.81 1135.96,-604.55 1134.38,-587.26"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.3" points="1136.85,-587.44 1133.77,-580.69 1131.97,-587.89 1136.85,-587.44"/>
+</g>
+<!-- gro -->
+<g id="ov-node8" class="node">
+<title>gro</title>
+<path fill="#fff0d5" stroke="#d68910" stroke-width="1.2" d="M506.45,-759.84C506.45,-759.84 271.55,-759.84 271.55,-759.84 265.55,-759.84 259.55,-753.84 259.55,-747.84 259.55,-747.84 259.55,-726.2 259.55,-726.2 259.55,-720.2 265.55,-714.2 271.55,-714.2 271.55,-714.2 506.45,-714.2 506.45,-714.2 512.45,-714.2 518.45,-720.2 518.45,-726.2 518.45,-726.2 518.45,-747.84 518.45,-747.84 518.45,-753.84 512.45,-759.84 506.45,-759.84"/>
+<text xml:space="preserve" text-anchor="start" x="322.25" y="-747.02" font-family="DejaVu Sans" font-weight="bold" font-size="10.00" fill="#17202a">GRO: dev_gro_receive()</text>
+<text xml:space="preserve" text-anchor="start" x="300.5" y="-737.97" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">inet/tcp_gro_receive → skb_gro_receive</text>
+<text xml:space="preserve" text-anchor="start" x="266.75" y="-728.97" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">merges skb_frag_t metadata; payload stays zero&#45;copy</text>
+<text xml:space="preserve" text-anchor="start" x="274.25" y="-719.97" font-family="DejaVu Sans" font-weight="bold" font-size="9.00" fill="#d68910">~9.5% CPU</text>
+<text xml:space="preserve" text-anchor="start" x="330.5" y="-719.97" font-family="DejaVu Sans" font-size="9.00" fill="#d68910"> (softer overhead, not a payload copy)</text>
+</g>
+<!-- grofrag&#45;&gt;gro -->
+<g id="ov-edge7" class="edge">
+<title>grofrag&#45;&gt;gro</title>
+<path fill="none" stroke="#566573" stroke-width="1.3" d="M1057.39,-578.85C924.05,-610.21 644.63,-675.91 492.71,-711.63"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.3" points="492.4,-709.19 486.15,-713.18 493.52,-713.96 492.4,-709.19"/>
+</g>
+<!-- tcp -->
+<g id="ov-node9" class="node">
+<title>tcp</title>
+<path fill="#e8f0fe" stroke="#2f6fed" stroke-width="1.2" d="M498.57,-678.95C498.57,-678.95 279.43,-678.95 279.43,-678.95 273.43,-678.95 267.43,-672.95 267.43,-666.95 267.43,-666.95 267.43,-654.31 267.43,-654.31 267.43,-648.31 273.43,-642.31 279.43,-642.31 279.43,-642.31 498.57,-642.31 498.57,-642.31 504.57,-642.31 510.57,-648.31 510.57,-654.31 510.57,-654.31 510.57,-666.95 510.57,-666.95 510.57,-672.95 504.57,-678.95 498.57,-678.95"/>
+<text xml:space="preserve" text-anchor="start" x="336.12" y="-666.13" font-family="DejaVu Sans" font-weight="bold" font-size="10.00" fill="#17202a">TCP receive queue</text>
+<text xml:space="preserve" text-anchor="start" x="311.38" y="-657.08" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">tcp_v4_rcv → sock_queue_rcv_skb</text>
+<text xml:space="preserve" text-anchor="start" x="274.62" y="-648.08" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">NIC checksum marked CHECKSUM_UNNECESSARY</text>
+</g>
+<!-- gro&#45;&gt;tcp -->
+<g id="ov-edge8" class="edge">
+<title>gro&#45;&gt;tcp</title>
+<path fill="none" stroke="#566573" stroke-width="1.3" d="M389,-713.7C389,-705.74 389,-696.69 389,-688.4"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.3" points="391.45,-688.42 389,-681.42 386.55,-688.42 391.45,-688.42"/>
+</g>
+<!-- accept -->
+<g id="ov-node12" class="node">
+<title>accept</title>
+<path fill="#e8f0fe" stroke="#2f6fed" stroke-width="1.2" d="M480.2,-578.31C480.2,-578.31 297.8,-578.31 297.8,-578.31 291.8,-578.31 285.8,-572.31 285.8,-566.31 285.8,-566.31 285.8,-554.31 285.8,-554.31 285.8,-548.31 291.8,-542.31 297.8,-542.31 297.8,-542.31 480.2,-542.31 480.2,-542.31 486.2,-542.31 492.2,-548.31 492.2,-554.31 492.2,-554.31 492.2,-566.31 492.2,-566.31 492.2,-572.31 486.2,-578.31 480.2,-578.31"/>
+<text xml:space="preserve" text-anchor="start" x="313.25" y="-561.31" font-family="DejaVu Sans" font-weight="bold" font-size="10.00" fill="#17202a">TcpStream::read_request()</text>
+<text xml:space="preserve" text-anchor="start" x="293" y="-552.26" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">parse headers / Content&#45;Length / chunked</text>
+</g>
+<!-- tcp&#45;&gt;accept -->
+<g id="ov-edge11" class="edge">
+<title>tcp&#45;&gt;accept</title>
+<path fill="none" stroke="#566573" stroke-width="1.3" d="M389,-642.05C389,-626.81 389,-604.55 389,-587.26"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.3" points="391.45,-587.7 389,-580.7 386.55,-587.7 391.45,-587.7"/>
+</g>
+<!-- cache -->
+<g id="ov-node10" class="node">
+<title>cache</title>
+<path fill="#fff0d5" stroke="#d68910" stroke-width="1.2" d="M767.83,-755.34C767.83,-755.34 550.17,-755.34 550.17,-755.34 544.17,-755.34 538.17,-749.34 538.17,-743.34 538.17,-743.34 538.17,-730.7 538.17,-730.7 538.17,-724.7 544.17,-718.7 550.17,-718.7 550.17,-718.7 767.83,-718.7 767.83,-718.7 773.83,-718.7 779.83,-724.7 779.83,-730.7 779.83,-730.7 779.83,-743.34 779.83,-743.34 779.83,-749.34 773.83,-755.34 767.83,-755.34"/>
+<text xml:space="preserve" text-anchor="start" x="590.38" y="-742.52" font-family="DejaVu Sans" font-weight="bold" font-size="10.00" fill="#17202a">VIVT cache maintenance</text>
+<text xml:space="preserve" text-anchor="start" x="545.38" y="-733.47" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">feroceon_l2_inv_range, arch_sync_dma_for_device</text>
+<text xml:space="preserve" text-anchor="start" x="588.5" y="-724.47" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">+4.0% / +1.9% CPU in iperf RX</text>
+</g>
+<!-- cache&#45;&gt;pagepool -->
+<g id="ov-edge10" class="edge">
+<title>cache&#45;&gt;pagepool</title>
+<path fill="none" stroke="#566573" stroke-width="1.3" stroke-dasharray="1,5" d="M766.58,-718.1C780.48,-715.79 790,-714.2 790,-714.2 790,-714.2 1031,-678.95 1031,-678.95 1031,-678.95 1032.38,-678.73 1034.83,-678.35"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.3" points="1035.14,-680.78 1041.67,-677.27 1034.38,-675.94 1035.14,-680.78"/>
+<text xml:space="preserve" text-anchor="middle" x="968.29" y="-693.65" font-family="DejaVu Sans" font-size="9.00">DMA sync</text>
+</g>
+<!-- poll -->
+<g id="ov-node11" class="node">
+<title>poll</title>
+<path fill="#fff0d5" stroke="#d68910" stroke-width="1.2" d="M1006.2,-755.02C1006.2,-755.02 811.8,-755.02 811.8,-755.02 805.8,-755.02 799.8,-749.02 799.8,-743.02 799.8,-743.02 799.8,-731.02 799.8,-731.02 799.8,-725.02 805.8,-719.02 811.8,-719.02 811.8,-719.02 1006.2,-719.02 1006.2,-719.02 1012.2,-719.02 1018.2,-725.02 1018.2,-731.02 1018.2,-731.02 1018.2,-743.02 1018.2,-743.02 1018.2,-749.02 1012.2,-755.02 1006.2,-755.02"/>
+<text xml:space="preserve" text-anchor="start" x="853.88" y="-738.02" font-family="DejaVu Sans" font-weight="bold" font-size="10.00" fill="#17202a">mv643xx_eth_poll()</text>
+<text xml:space="preserve" text-anchor="start" x="807" y="-728.97" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">~2.8% CPU (NAPI, DMA, descriptor handling)</text>
+</g>
+<!-- poll&#45;&gt;rxproc -->
+<g id="ov-edge9" class="edge">
+<title>poll&#45;&gt;rxproc</title>
+<path fill="none" stroke="#566573" stroke-width="1.3" stroke-dasharray="5,2" d="M1018.6,-737.02C1035.37,-737.02 1052.4,-737.02 1068.34,-737.02"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.3" points="1068.1,-739.47 1075.1,-737.02 1068.1,-734.57 1068.1,-739.47"/>
+<text xml:space="preserve" text-anchor="middle" x="1047.88" y="-742.72" font-family="DejaVu Sans" font-size="9.00">NAPI poll</text>
+</g>
+<!-- dispatch -->
+<g id="ov-node13" class="node">
+<title>dispatch</title>
+<path fill="#e8f0fe" stroke="#2f6fed" stroke-width="1.2" d="M465.57,-513.31C465.57,-513.31 312.43,-513.31 312.43,-513.31 306.43,-513.31 300.43,-507.31 300.43,-501.31 300.43,-501.31 300.43,-489.31 300.43,-489.31 300.43,-483.31 306.43,-477.31 312.43,-477.31 312.43,-477.31 465.57,-477.31 465.57,-477.31 471.57,-477.31 477.57,-483.31 477.57,-489.31 477.57,-489.31 477.57,-501.31 477.57,-501.31 477.57,-507.31 471.57,-513.31 465.57,-513.31"/>
+<text xml:space="preserve" text-anchor="start" x="334.25" y="-496.31" font-family="DejaVu Sans" font-weight="bold" font-size="10.00" fill="#17202a">handle_save_blob()</text>
+<text xml:space="preserve" text-anchor="start" x="307.62" y="-487.26" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">choose path by flags + size + verify</text>
+</g>
+<!-- accept&#45;&gt;dispatch -->
+<g id="ov-edge12" class="edge">
+<title>accept&#45;&gt;dispatch</title>
+<path fill="none" stroke="#566573" stroke-width="1.3" d="M389,-541.76C389,-535.75 389,-528.9 389,-522.36"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.3" points="391.45,-522.73 389,-515.73 386.55,-522.73 391.45,-522.73"/>
+</g>
+<!-- decision -->
+<g id="ov-node14" class="node">
+<title>decision</title>
+<path fill="#e8f0fe" stroke="#2f6fed" stroke-width="1.2" d="M483.95,-452.31C483.95,-452.31 294.05,-452.31 294.05,-452.31 288.05,-452.31 282.05,-446.31 282.05,-440.31 282.05,-440.31 282.05,-427.67 282.05,-427.67 282.05,-421.67 288.05,-415.67 294.05,-415.67 294.05,-415.67 483.95,-415.67 483.95,-415.67 489.95,-415.67 495.95,-421.67 495.95,-427.67 495.95,-427.67 495.95,-440.31 495.95,-440.31 495.95,-446.31 489.95,-452.31 483.95,-452.31"/>
+<text xml:space="preserve" text-anchor="start" x="344.75" y="-439.49" font-family="DejaVu Sans" font-weight="bold" font-size="10.00" fill="#17202a">Branch selector</text>
+<text xml:space="preserve" text-anchor="start" x="297.88" y="-430.44" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">large_body = !chunked &amp;&amp; len ≥ 64 KiB</text>
+<text xml:space="preserve" text-anchor="start" x="289.25" y="-421.44" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">direct = &#45;&#45;direct&#45;io &amp;&amp; !verify &amp;&amp; large_body</text>
+</g>
+<!-- dispatch&#45;&gt;decision -->
+<g id="ov-edge13" class="edge">
+<title>dispatch&#45;&gt;decision</title>
+<path fill="none" stroke="#566573" stroke-width="1.3" d="M389,-476.83C389,-471.93 389,-466.49 389,-461.19"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.3" points="391.45,-461.51 389,-454.51 386.55,-461.51 391.45,-461.51"/>
+</g>
+<!-- readcopy -->
+<g id="ov-node15" class="node">
+<title>readcopy</title>
+<path fill="#fde2e1" stroke="#c0392b" stroke-width="1.2" d="M499.7,-357.17C499.7,-357.17 278.3,-357.17 278.3,-357.17 272.3,-357.17 266.3,-351.17 266.3,-345.17 266.3,-345.17 266.3,-323.53 266.3,-323.53 266.3,-317.53 272.3,-311.53 278.3,-311.53 278.3,-311.53 499.7,-311.53 499.7,-311.53 505.7,-311.53 511.7,-317.53 511.7,-323.53 511.7,-323.53 511.7,-345.17 511.7,-345.17 511.7,-351.17 505.7,-357.17 499.7,-357.17"/>
+<text xml:space="preserve" text-anchor="start" x="298.62" y="-344.35" font-family="DejaVu Sans" font-weight="bold" font-size="10.00" fill="#17202a">TcpStream::read() → AlignedBuf</text>
+<text xml:space="preserve" text-anchor="start" x="323.75" y="-335.3" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">1 MiB posix_memalign buffer</text>
+<text xml:space="preserve" text-anchor="start" x="273.5" y="-326.3" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">skb frags → user buffer via copy_to_user / memcpy</text>
+<text xml:space="preserve" text-anchor="start" x="279.5" y="-317.3" font-family="DejaVu Sans" font-weight="bold" font-size="9.00" fill="#c0392b">memcpy 14.5% · __skb_datagram_iter 1.3%</text>
+</g>
+<!-- decision&#45;&gt;readcopy -->
+<g id="ov-edge14" class="edge">
+<title>decision&#45;&gt;readcopy</title>
+<path fill="none" stroke="#566573" stroke-width="1.3" d="M389,-415.08C389,-401.42 389,-382.29 389,-366.18"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.3" points="391.45,-366.57 389,-359.57 386.55,-366.57 391.45,-366.57"/>
+<text xml:space="preserve" text-anchor="middle" x="419.75" y="-395.12" font-family="DejaVu Sans" font-size="9.00">direct_upload</text>
+</g>
+<!-- s2p -->
+<g id="ov-node17" class="node">
+<title>s2p</title>
+<path fill="#e3f6e8" stroke="#1e8449" stroke-width="1.2" d="M230.2,-352.67C230.2,-352.67 35.8,-352.67 35.8,-352.67 29.8,-352.67 23.8,-346.67 23.8,-340.67 23.8,-340.67 23.8,-328.03 23.8,-328.03 23.8,-322.03 29.8,-316.03 35.8,-316.03 35.8,-316.03 230.2,-316.03 230.2,-316.03 236.2,-316.03 242.2,-322.03 242.2,-328.03 242.2,-328.03 242.2,-340.67 242.2,-340.67 242.2,-346.67 236.2,-352.67 230.2,-352.67"/>
+<text xml:space="preserve" text-anchor="start" x="47.88" y="-339.85" font-family="DejaVu Sans" font-weight="bold" font-size="10.00" fill="#17202a">io_uring SPLICE socket → pipe</text>
+<text xml:space="preserve" text-anchor="start" x="68.12" y="-330.8" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">1 MiB pipe, batch to 256 KiB</text>
+<text xml:space="preserve" text-anchor="start" x="31" y="-321.8" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">skb pages moved zero&#45;copy into pipe buffers</text>
+</g>
+<!-- decision&#45;&gt;s2p -->
+<g id="ov-edge16" class="edge">
+<title>decision&#45;&gt;s2p</title>
+<path fill="none" stroke="#566573" stroke-width="1.3" d="M339.13,-415.18C300.32,-401.32 253,-384.42 253,-384.42 253,-384.42 217.28,-369.81 184.82,-356.54"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.3" points="185.89,-354.33 178.48,-353.95 184.04,-358.87 185.89,-354.33"/>
+<text xml:space="preserve" text-anchor="middle" x="329.57" y="-395.12" font-family="DejaVu Sans" font-size="9.00">large_body</text>
+</g>
+<!-- small -->
+<g id="ov-node19" class="node">
+<title>small</title>
+<path fill="#fde2e1" stroke="#c0392b" stroke-width="1.2" d="M786.2,-361.67C786.2,-361.67 543.8,-361.67 543.8,-361.67 537.8,-361.67 531.8,-355.67 531.8,-349.67 531.8,-349.67 531.8,-319.03 531.8,-319.03 531.8,-313.03 537.8,-307.03 543.8,-307.03 543.8,-307.03 786.2,-307.03 786.2,-307.03 792.2,-307.03 798.2,-313.03 798.2,-319.03 798.2,-319.03 798.2,-349.67 798.2,-349.67 798.2,-355.67 792.2,-361.67 786.2,-361.67"/>
+<text xml:space="preserve" text-anchor="start" x="577.25" y="-348.85" font-family="DejaVu Sans" font-weight="bold" font-size="10.00" fill="#17202a">Small / chunked / verified path</text>
+<text xml:space="preserve" text-anchor="start" x="574.62" y="-339.8" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">read_body() 128 KiB io_buf → write_all()</text>
+<text xml:space="preserve" text-anchor="start" x="539" y="-330.8" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">verified large: splice then mmap() + OpenSSL SHA&#45;256</text>
+<text xml:space="preserve" text-anchor="start" x="574.25" y="-321.8" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">SHA&#45;256 dominated: verified 12.9 MiB/s</text>
+<text xml:space="preserve" text-anchor="start" x="561.12" y="-312.8" font-family="DejaVu Sans" font-weight="bold" font-size="9.00" fill="#c0392b">userspace copies + SHA&#45;256 56–62% CPU</text>
+</g>
+<!-- decision&#45;&gt;small -->
+<g id="ov-edge18" class="edge">
+<title>decision&#45;&gt;small</title>
+<path fill="none" stroke="#566573" stroke-width="1.3" d="M439.62,-415.08C479.04,-401.14 534.62,-381.48 580.72,-365.17"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.3" points="581.27,-367.57 587.06,-362.92 579.64,-362.95 581.27,-367.57"/>
+<text xml:space="preserve" text-anchor="middle" x="510.9" y="-395.12" font-family="DejaVu Sans" font-size="9.00">else</text>
+</g>
+<!-- pwrite -->
+<g id="ov-node16" class="node">
+<title>pwrite</title>
+<path fill="#fff0d5" stroke="#d68910" stroke-width="1.2" d="M488.45,-282.03C488.45,-282.03 289.55,-282.03 289.55,-282.03 283.55,-282.03 277.55,-276.03 277.55,-270.03 277.55,-270.03 277.55,-248.39 277.55,-248.39 277.55,-242.39 283.55,-236.39 289.55,-236.39 289.55,-236.39 488.45,-236.39 488.45,-236.39 494.45,-236.39 500.45,-242.39 500.45,-248.39 500.45,-248.39 500.45,-270.03 500.45,-270.03 500.45,-276.03 494.45,-282.03 488.45,-282.03"/>
+<text xml:space="preserve" text-anchor="start" x="297.12" y="-269.21" font-family="DejaVu Sans" font-weight="bold" font-size="10.00" fill="#17202a">pwrite() O_DIRECT, 1 MiB chunks</text>
+<text xml:space="preserve" text-anchor="start" x="284.75" y="-260.16" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">ext4 iomap DIO → GUP/pin pages → SATA DMA</text>
+<text xml:space="preserve" text-anchor="start" x="288.88" y="-251.16" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">no page cache; ftruncate to Content&#45;Length</text>
+<text xml:space="preserve" text-anchor="start" x="291.12" y="-242.16" font-family="DejaVu Sans" font-weight="bold" font-size="9.00" fill="#d68910">GUP/page&#45;table + VIVT flush overhead</text>
+</g>
+<!-- readcopy&#45;&gt;pwrite -->
+<g id="ov-edge15" class="edge">
+<title>readcopy&#45;&gt;pwrite</title>
+<path fill="none" stroke="#566573" stroke-width="1.3" d="M389,-311.01C389,-304.77 389,-297.88 389,-291.23"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.3" points="391.45,-291.38 389,-284.38 386.55,-291.38 391.45,-291.38"/>
+</g>
+<!-- sync -->
+<g id="ov-node20" class="node">
+<title>sync</title>
+<path fill="#e8f0fe" stroke="#2f6fed" stroke-width="1.2" d="M488.45,-174.64C488.45,-174.64 289.55,-174.64 289.55,-174.64 283.55,-174.64 277.55,-168.64 277.55,-162.64 277.55,-162.64 277.55,-150.64 277.55,-150.64 277.55,-144.64 283.55,-138.64 289.55,-138.64 289.55,-138.64 488.45,-138.64 488.45,-138.64 494.45,-138.64 500.45,-144.64 500.45,-150.64 500.45,-150.64 500.45,-162.64 500.45,-162.64 500.45,-168.64 494.45,-174.64 488.45,-174.64"/>
+<text xml:space="preserve" text-anchor="start" x="284.75" y="-158.14" font-family="DejaVu Sans" font-weight="bold" font-size="10.00" fill="#17202a">file.sync_all() + rename(tmp, target)</text>
+<text xml:space="preserve" text-anchor="start" x="326" y="-148.14" font-family="DejaVu Sans" font-weight="bold" font-size="10.00" fill="#17202a">+ parent dir.sync_all()</text>
+</g>
+<!-- pwrite&#45;&gt;sync -->
+<g id="ov-edge19" class="edge">
+<title>pwrite&#45;&gt;sync</title>
+<path fill="none" stroke="#566573" stroke-width="1.3" d="M389,-235.89C389,-220.6 389,-200.26 389,-184.15"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.3" points="391.45,-184.19 389,-177.19 386.55,-184.19 391.45,-184.19"/>
+</g>
+<!-- p2f -->
+<g id="ov-node18" class="node">
+<title>p2f</title>
+<path fill="#fde2e1" stroke="#c0392b" stroke-width="1.2" d="M225.45,-282.03C225.45,-282.03 50.55,-282.03 50.55,-282.03 44.55,-282.03 38.55,-276.03 38.55,-270.03 38.55,-270.03 38.55,-248.39 38.55,-248.39 38.55,-242.39 44.55,-236.39 50.55,-236.39 50.55,-236.39 225.45,-236.39 225.45,-236.39 231.45,-236.39 237.45,-242.39 237.45,-248.39 237.45,-248.39 237.45,-270.03 237.45,-270.03 237.45,-276.03 231.45,-282.03 225.45,-282.03"/>
+<text xml:space="preserve" text-anchor="start" x="45.75" y="-269.21" font-family="DejaVu Sans" font-weight="bold" font-size="10.00" fill="#17202a">io_uring SPLICE pipe → temp file</text>
+<text xml:space="preserve" text-anchor="start" x="56.25" y="-260.16" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">copy pipe pages → ext4 page cache</text>
+<text xml:space="preserve" text-anchor="start" x="71.62" y="-251.16" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">dirty folios, writeback/reclaim</text>
+<text xml:space="preserve" text-anchor="start" x="53.62" y="-242.16" font-family="DejaVu Sans" font-weight="bold" font-size="9.00" fill="#c0392b">memcpy 17.7% · copy_page 1.8%</text>
+</g>
+<!-- s2p&#45;&gt;p2f -->
+<g id="ov-edge17" class="edge">
+<title>s2p&#45;&gt;p2f</title>
+<path fill="none" stroke="#566573" stroke-width="1.3" d="M134.21,-315.64C134.71,-308.32 135.31,-299.6 135.88,-291.27"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.3" points="138.31,-291.58 136.34,-284.43 133.42,-291.25 138.31,-291.58"/>
+</g>
+<!-- p2f&#45;&gt;sync -->
+<g id="ov-edge20" class="edge">
+<title>p2f&#45;&gt;sync</title>
+<path fill="none" stroke="#566573" stroke-width="1.3" d="M193.71,-235.89C236.49,-218.75 295.15,-195.24 336.98,-178.48"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.3" points="337.7,-180.83 343.29,-175.95 335.88,-176.28 337.7,-180.83"/>
+</g>
+<!-- small&#45;&gt;sync -->
+<g id="ov-edge21" class="edge">
+<title>small&#45;&gt;sync</title>
+<path fill="none" stroke="#566573" stroke-width="1.3" d="M631.82,-306.58C590.42,-273.18 525,-220.39 525,-220.39 525,-220.39 474.13,-196.92 434.62,-178.69"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.3" points="436.05,-176.65 428.67,-175.94 434,-181.1 436.05,-176.65"/>
+</g>
+<!-- ext4 -->
+<g id="ov-node21" class="node">
+<title>ext4</title>
+<path fill="#e8f0fe" stroke="#2f6fed" stroke-width="1.2" d="M484.7,-113.64C484.7,-113.64 293.3,-113.64 293.3,-113.64 287.3,-113.64 281.3,-107.64 281.3,-101.64 281.3,-101.64 281.3,-89.64 281.3,-89.64 281.3,-83.64 287.3,-77.64 293.3,-77.64 293.3,-77.64 484.7,-77.64 484.7,-77.64 490.7,-77.64 496.7,-83.64 496.7,-89.64 496.7,-89.64 496.7,-101.64 496.7,-101.64 496.7,-107.64 490.7,-113.64 484.7,-113.64"/>
+<text xml:space="preserve" text-anchor="start" x="321.88" y="-96.64" font-family="DejaVu Sans" font-weight="bold" font-size="10.00" fill="#17202a">ext4 / XFS on /dev/sda1</text>
+<text xml:space="preserve" text-anchor="start" x="288.5" y="-87.59" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">buffered page cache writeback or direct BIO</text>
+</g>
+<!-- sync&#45;&gt;ext4 -->
+<g id="ov-edge22" class="edge">
+<title>sync&#45;&gt;ext4</title>
+<path fill="none" stroke="#566573" stroke-width="1.3" d="M389,-138.26C389,-133.38 389,-127.97 389,-122.7"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.3" points="391.45,-123.07 389,-116.07 386.55,-123.07 391.45,-123.07"/>
+</g>
+<!-- sata -->
+<g id="ov-node22" class="node">
+<title>sata</title>
+<path fill="#e3f6e8" stroke="#1e8449" stroke-width="1.2" d="M446.07,-52.64C446.07,-52.64 331.93,-52.64 331.93,-52.64 325.93,-52.64 319.93,-46.64 319.93,-40.64 319.93,-40.64 319.93,-28 319.93,-28 319.93,-22 325.93,-16 331.93,-16 331.93,-16 446.07,-16 446.07,-16 452.07,-16 458.07,-22 458.07,-28 458.07,-28 458.07,-40.64 458.07,-40.64 458.07,-46.64 452.07,-52.64 446.07,-52.64"/>
+<text xml:space="preserve" text-anchor="start" x="356.38" y="-39.82" font-family="DejaVu Sans" font-weight="bold" font-size="10.00" fill="#17202a">SATA II SSD</text>
+<text xml:space="preserve" text-anchor="start" x="327.12" y="-30.77" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">~270–282 MiB/s sequential</text>
+<text xml:space="preserve" text-anchor="start" x="330.12" y="-21.77" font-family="DejaVu Sans" font-size="9.00" fill="#17202a">not the upload bottleneck</text>
+</g>
+<!-- ext4&#45;&gt;sata -->
+<g id="ov-edge23" class="edge">
+<title>ext4&#45;&gt;sata</title>
+<path fill="none" stroke="#566573" stroke-width="1.3" d="M389,-77.16C389,-72.26 389,-66.82 389,-61.52"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.3" points="391.45,-61.84 389,-54.84 386.55,-61.84 391.45,-61.84"/>
+</g>
+</g>
+</svg>
+      </div>
+      <figcaption>
+        Figure 1 — Full RX path from the restic client over GbE, through <code>mv643xx_eth</code> NAPI/page_pool RX,
+        GRO/TCP, the <code>rust-restic-rest</code> connection thread, the three upload branches, and
+        atomic rename + fsync to the SSD. Generated with Graphviz <code>dot</code> and embedded inline;
+        code references and measurement notes are listed in the <a href="#appendix">appendix</a>.
+      </figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="rx-stack">
+  <div class="card">
+    <h2>Stage 1–2: Wire to TCP receive queue</h2>
+
+    <div class="stage" data-step="STAGE 1">
+      <h3>GbE → <code>mv643xx_eth</code> → page_pool → GRO fragments</h3>
+      <div class="kv">
+        <span>linux/drivers/net/ethernet/marvell/mv643xx_eth.c</span>
+        <span>rxq_refill()</span><span>rxq_process()</span><span>napi_gro_frags()</span>
+      </div>
+      <ol>
+        <li>
+          <strong>NIC DMA (zero-copy).</strong> The restic client sends HTTP/1.1 <code>POST</code> requests for
+          blobs. Incoming Ethernet frames are received by the Marvell Ethernet controller directly into
+          page_pool-backed buffers. For MTU 1500, <code>mv643xx_eth_recalc_skb_size()</code> selects an
+          <strong>order-3 (32 KiB) page</strong> split into <strong>1632-byte fragments</strong>
+          (20 packets per page, with 64 B tail padding to keep <code>pld</code> prefetch inside the fragment).
+          Hardware prepends 2 dummy bytes and appends the 4-byte FCS; the descriptor carries the DMA address.
+        </li>
+        <li>
+          <strong>Refill and recycle.</strong> <code>rxq_refill()</code> allocates fragments from
+          <code>page_pool_dev_alloc()</code>, stores the DMA address in the RX descriptor, and marks it
+          DMA-owned. The page_pool wrapper gives <code>DMA_MAP | DMA_SYNC_DEV</code> and recycles pages
+          back into the RX ring. On the non-speculating Feroceon (rxopt change), the driver skips the
+          post-DMA L2 invalidate when <code>outer_cache.non_speculating</code> is true.
+        </li>
+        <li>
+          <strong>NAPI poll.</strong> The RX interrupt schedules NAPI; <code>mv643xx_eth_poll()</code>
+          drains descriptors in <code>rxq_process()</code>, refills immediately, and doesn't charge
+          TX cleanup/refill against the NAPI packet budget.
+        </li>
+        <li>
+          <strong>Fragment skb, no payload copy.</strong> Each valid frame is attached with
+          <code>skb_add_rx_frag()</code> to the NAPI logical skb and passed to
+          <code>napi_gro_frags()</code>. The driver sets <code>CHECKSUM_UNNECESSARY</code> when hardware
+          reports <code>LAYER_4_CHECKSUM_OK</code>.
+        </li>
+      </ol>
+      <div class="callout green" style="margin-bottom:0">
+        <strong class="title">Hardware/stack facts</strong>
+        No LRO, header/data split, RSS, or hardware GRO is available on this NIC/driver combination;
+        software GRO with page_pool fragments is the current zero-copy design. RX descriptors and page_pool
+        are already the efficient path; there is no large NIC→kernel payload copy left here.
+      </div>
+    </div>
+
+    <div class="stage" data-step="STAGE 2">
+      <h3>Software GRO and TCP queue</h3>
+      <div class="kv">
+        <span>linux/net/core/gro.c</span><span>net/ipv4/tcp_input.c</span>
+        <span>dev_gro_receive()</span><span>skb_gro_receive()</span><span>tcp_v4_rcv()</span>
+      </div>
+      <ol>
+        <li>
+          <strong>GRO parses headers and merges metadata.</strong> <code>dev_gro_receive()</code> walks
+          Ethernet/IP/TCP headers (from the fragment, using <code>NAPI_GRO_CB</code> frag0 when aligned)
+          and matches the flow. <code>skb_gro_receive()</code> moves <code>skb_frag_t</code> page
+          descriptors into the aggregate skb and adjusts offsets/lengths; it <strong>does not copy the
+          TCP payload</strong>. The only payload-adjacent copy in this path is the small header pull
+          (<code>gro_pull_from_frag0()</code>) for the linear header area.
+        </li>
+        <li>
+          <strong>TCP receive queue.</strong> The aggregate skb is queued on the socket; checksum,
+          sequence and ACK processing happen here. The socket receive queue holds references to the
+          page_pool pages (zero-copy), ready for whichever consumer reads or splices them.
+        </li>
+      </ol>
+      <div class="callout orange" style="margin-bottom:0">
+        <strong class="title">GRO cost (~9.5% of iperf RX CPU)</strong>
+        GRO is header parsing, flow lookup, frag-list bookkeeping and linear-header pulls — control-plane
+        work that a DMA copy engine cannot perform. It is not a payload-copy bottleneck. GRO was measured
+        to be net positive: disabling GRO moves cost into per-packet skb/stack handling and lowers
+        throughput.
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="server">
+  <div class="card">
+    <h2>Stage 3–4: <code>rust-restic-rest</code> connection thread</h2>
+    <div class="kv">
+      <span>rust-restic-rest/src/main.rs</span><span>src/server.rs</span><span>src/uring.rs</span>
+      <span>TcpStream::set_nodelay(true)</span><span>one 256 KiB-stack thread per connection</span>
+    </div>
+    <p>
+      The accept loop spawns a connection thread per client (restic uses 5 parallel connections).
+      Each thread is blocking: it parses one HTTP request, dispatches the method/path, handles the body,
+      responds, and loops if keep-alive. For a blob POST, <code>handle_save_blob()</code>:
+    </p>
+    <ol>
+      <li>Builds the target path <code>&lt;repo&gt;/data/&lt;xx&gt;/&lt;id&gt;</code> (or index/keys/locks/snapshots); rejects existing targets with 403.</li>
+      <li>Creates a unique temporary file in the destination directory with mode <code>0600</code>, optionally with <code>O_DIRECT</code> when <code>--direct-io</code> applies.</li>
+      <li>
+        Selects the body path from the request and server flags:
+        <pre><code>let verify       = !cfg.no_verify_upload;
+let large_body   = !req.chunked &amp;&amp; req.content_length &gt;= 64 * 1024;
+let direct_upload = cfg.direct_io &amp;&amp; !verify &amp;&amp; large_body;
+let fast_splice   = large_body;</code></pre>
+      </li>
+      <li>Consumes the body with one of the three branches below; optionally hashes/verifies; calls <code>sync_all()</code>, renames the temp file over the target, and fsyncs the parent directory.</li>
+    </ol>
+
+    <h3>Branch A — O_DIRECT no-verify fast path</h3>
+    <div class="kv">
+      <span>cfg.direct_io &amp;&amp; !verify &amp;&amp; large_body</span>
+      <span>direct_upload_to_file()</span>
+      <span>AlignedBuf (1 MiB, posix_memalign)</span>
+      <span>pwrite(fd, ..., offset)</span>
+    </div>
+    <ol>
+      <li>
+        <strong>Socket → user buffer (the hot copy).</strong> <code>TcpStream::read()</code> pulls body bytes
+        into a reusable 1 MiB page-aligned <code>AlignedBuf</code> (cached per connection). The kernel
+        path is <code>read()/recvfrom()</code> → <code>sock_read_iter()</code> →
+        <code>skb_copy_datagram_iter()</code> → <code>copy_to_iter()</code>/<code>copy_to_user()</code> →
+        <code>uaccess_with_memcpy()</code> → <code>memcpy</code>. It walks GRO page_pool fragments and copies
+        every payload byte into the user buffer. Any body bytes that arrived with the HTTP headers in
+        <code>rbuf</code> are copied with <code>ptr::copy_nonoverlapping</code> first.
+      </li>
+      <li>
+        <strong>User buffer → SSD via O_DIRECT.</strong> Every 1 MiB (or tail-aligned) chunk is written
+        with <code>pwrite()</code> on an <code>O_DIRECT</code> file: VFS/ext4 iomap DIO pins the user pages
+        (<code>get_user_pages</code>/GUP), builds a BIO, cleans VIVT cache lines via DMA map, and the
+        SATA controller DMAs from RAM to the SSD. No page cache is involved. The final partial block is
+        zero-padded to <code>direct_align</code> (default 4096), then <code>file.set_len(total)</code>
+        truncates back to the exact Content-Length.
+      </li>
+      <li>
+        <strong>Completion.</strong> <code>sync_all()</code> (fsync), <code>rename(tmp, target)</code>,
+        and <code>dir.sync_all()</code> on the parent directory. Initial body bytes that arrived
+        together with the HTTP headers in <code>rbuf</code> are copied into the aligned buffer with
+        <code>ptr::copy_nonoverlapping</code> before the read loop; small/chunked or verified bodies
+        never enter this branch because <code>direct_upload</code> is false for them.
+      </li>
+    </ol>
+    <div class="callout red">
+      <strong class="title">Where the time goes here</strong>
+      One full payload CPU copy in <code>read()</code> (~14.5% <code>memcpy</code> + 0.9%
+      <code>__copy_to_user_memcpy</code> + 1.3% <code>__skb_datagram_iter</code> in the profile), plus
+      GUP/page-table work in <code>pwrite()</code> and VIVT cache maintenance. The page cache, dirty-page
+      accounting and reclaim/writeback work are gone compared with buffered writes.
+    </div>
+
+    <h3>Branch B — Buffered splice path</h3>
+    <div class="kv">
+      <span>large_body &amp;&amp; !direct_upload</span>
+      <span>splice_upload_to_file()</span>
+      <span>io_uring Ring(32) · uncached VIVT rings</span>
+      <span>pipe size 1 MiB · batch 256 KiB</span>
+    </div>
+    <ol>
+      <li>
+        <strong>Socket → pipe (zero-copy).</strong> <code>io_uring_prep_splice</code> submits
+        <code>IORING_OP_SPLICE</code> with the socket as input and the pipe write end as output.
+        <code>tcp_splice_read()</code>/<code>skb_splice_bits()</code> moves page references from the skb
+        fragments into pipe buffers. No payload bytes are copied here. The pipe is resized to 1 MiB
+        (<code>F_SETPIPE_SZ</code>), and the loop batches up to <code>min(pipe.size, 256 KiB)</code> before
+        writing to the file.
+      </li>
+      <li>
+        <strong>Pipe → page cache (the hot copy).</strong> <code>IORING_OP_SPLICE</code> from the pipe
+        read end to the temp file invokes <code>iter_file_splice_write()</code> and the filesystem's
+        buffered write path. Each pipe page's bytes are copied into newly allocated page-cache folios
+        (<code>copy_page</code>/<code>memcpy</code>), which are marked dirty. Actual disk transfer
+        happens later through writeback; <code>sync_all()</code> forces it to finish for this file.
+      </li>
+      <li>
+        <strong>Completion.</strong> <code>sync_all()</code>, <code>rename()</code>, parent directory
+        fsync, same as Branch A.
+      </li>
+    </ol>
+    <div class="callout red">
+      <strong class="title">Why buffered splice is ~19 MiB/s slower on the same data</strong>
+      It replaces the socket→user copy with a socket→pipe zero-copy move, but still pays a full
+      pipe→page-cache copy plus folio allocation, dirty-page accounting, reclaim/writeback, and io-wq
+      worker scheduling. In profiles <code>iou-wrk-*</code> splice workers account for ~59% of samples,
+      with <code>memcpy</code> 17.7%, and page-cache/writeback work visible underneath.
+    </div>
+
+    <h3>Branch C — Verified large upload and small/chunked bodies</h3>
+    <div class="kv">
+      <span>verify = true</span><span>fast_splice for big fixed-length bodies</span>
+      <span>hash_file(): mmap + OpenSSL SHA256_Update</span>
+      <span>read_body(): 128 KiB io_buf</span>
+    </div>
+    <ol>
+      <li>
+        <strong>Large verified upload.</strong> The body still uses <code>splice_upload_to_file()</code>
+        (zero-copy socket→pipe, then pipe→page-cache copy). Afterward, <code>hash_file()</code> mmaps
+        the completed temp file read-only and hashes it with static OpenSSL
+        <code>SHA256_Update</code> (the mmap scan itself does not copy, but SHA-256 runs over the bytes
+        on the single CPU). A hash mismatch removes the temp file and returns 400; otherwise it proceeds
+        to fsync/rename/dir fsync. Hashing after the splice avoids an extra user-space copy.
+      </li>
+      <li>
+        <strong>Small or chunked body.</strong> <code>read_body()</code> reads up to 128 KiB at a time
+        into a reusable <code>io_buf</code> with <code>stream.read()</code> (socket→user copy), optionally
+        updates SHA-256 as bytes arrive, and calls <code>file.write_all()</code> (user→page-cache copy).
+        Chunked transfer decoding adds per-chunk parsing and drains any unread body on connection close.
+      </li>
+    </ol>
+    <div class="callout red">
+      <strong class="title">SHA-256 is the verified-upload ceiling</strong>
+      On verified uploads 56–62% of all samples are in the Rust process, almost entirely OpenSSL
+      <code>sha256_block_data_order</code>. The kernel side is comparatively idle. This is a hard
+      single-core CPU limit on this SoC; <code>--no-verify-upload</code> skips it and gives ~3×
+      throughput. Dedicated CESA crypto cannot accelerate this SHA-256 path on this kernel.
+    </div>
+  </div>
+</section>
+
+<section id="branches">
+  <div class="card">
+    <h2>Upload branches and data copies</h2>
+    <figure>
+      <div class="diagram-scroll branches">
+        <!-- Generated by graphviz version 16.1.3 (0)
+ -->
+<svg role="img" aria-label="Upload and restore branch data-copy diagram" width="1372pt" height="337pt"
+ viewBox="0.00 0.00 1372.00 337.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="br-graph0" class="graph" transform="scale(1 1) rotate(0) translate(8.64 328.84)">
+<title>branches</title>
+<polygon fill="white" stroke="none" points="-8.64,8.64 -8.64,-328.84 1363.64,-328.84 1363.64,8.64 -8.64,8.64"/>
+<g id="br-clust1" class="cluster">
+<title>cluster_legend</title>
+<path fill="#fbfcfd" stroke="#aeb6bf" d="M20,-240.95C20,-240.95 466,-240.95 466,-240.95 472,-240.95 478,-246.95 478,-252.95 478,-252.95 478,-300.2 478,-300.2 478,-306.2 472,-312.2 466,-312.2 466,-312.2 20,-312.2 20,-312.2 14,-312.2 8,-306.2 8,-300.2 8,-300.2 8,-252.95 8,-252.95 8,-246.95 14,-240.95 20,-240.95"/>
+<text xml:space="preserve" text-anchor="start" x="223.88" y="-300.65" font-family="DejaVu Sans" font-weight="bold" font-size="9.00">Legend</text>
+</g>
+<g id="br-clust2" class="cluster">
+<title>cluster_odirect</title>
+<path fill="#fbfcfd" stroke="#2f6fed" d="M64,-8C64,-8 431,-8 431,-8 437,-8 443,-14 443,-20 443,-20 443,-202.45 443,-202.45 443,-208.45 437,-214.45 431,-214.45 431,-214.45 64,-214.45 64,-214.45 58,-214.45 52,-208.45 52,-202.45 52,-202.45 52,-20 52,-20 52,-14 58,-8 64,-8"/>
+<text xml:space="preserve" text-anchor="start" x="60" y="-202.9" font-family="DejaVu Sans" font-weight="bold" font-size="9.00">No&#45;verify large upload + &#45;&#45;direct&#45;io: 66.4 MiB/s (1 GiB dataset, direct GbE)</text>
+</g>
+<g id="br-clust3" class="cluster">
+<title>cluster_splice</title>
+<path fill="#fbfcfd" stroke="#d68910" d="M463,-8C463,-8 715,-8 715,-8 721,-8 727,-14 727,-20 727,-20 727,-202.45 727,-202.45 727,-208.45 721,-214.45 715,-214.45 715,-214.45 463,-214.45 463,-214.45 457,-214.45 451,-208.45 451,-202.45 451,-202.45 451,-20 451,-20 451,-14 457,-8 463,-8"/>
+<text xml:space="preserve" text-anchor="start" x="461.12" y="-202.9" font-family="DejaVu Sans" font-weight="bold" font-size="9.00">No&#45;verify large upload, buffered splice: 47.4 MiB/s</text>
+</g>
+<g id="br-clust4" class="cluster">
+<title>cluster_verified</title>
+<path fill="#fff7f6" stroke="#c0392b" d="M747,-73.6C747,-73.6 1049,-73.6 1049,-73.6 1055,-73.6 1061,-79.6 1061,-85.6 1061,-85.6 1061,-202.45 1061,-202.45 1061,-208.45 1055,-214.45 1049,-214.45 1049,-214.45 747,-214.45 747,-214.45 741,-214.45 735,-208.45 735,-202.45 735,-202.45 735,-85.6 735,-85.6 735,-79.6 741,-73.6 747,-73.6"/>
+<text xml:space="preserve" text-anchor="start" x="763" y="-202.9" font-family="DejaVu Sans" font-weight="bold" font-size="9.00">Verified upload (default): 12.9 MiB/s; SHA&#45;256 ceiling</text>
+</g>
+<g id="br-clust5" class="cluster">
+<title>cluster_restore</title>
+<path fill="#f9fdfb" stroke="#1e8449" d="M1081,-143.2C1081,-143.2 1335,-143.2 1335,-143.2 1341,-143.2 1347,-149.2 1347,-155.2 1347,-155.2 1347,-202.45 1347,-202.45 1347,-208.45 1341,-214.45 1335,-214.45 1335,-214.45 1081,-214.45 1081,-214.45 1075,-214.45 1069,-208.45 1069,-202.45 1069,-202.45 1069,-155.2 1069,-155.2 1069,-149.2 1075,-143.2 1081,-143.2"/>
+<text xml:space="preserve" text-anchor="start" x="1098.5" y="-202.9" font-family="DejaVu Sans" font-weight="bold" font-size="9.00">Restore / GET path: 99.6 MiB/s (not upload)</text>
+</g>
+<!-- l_green -->
+<g id="br-node1" class="node">
+<title>l_green</title>
+<path fill="#e3f6e8" stroke="#1e8449" stroke-width="1.2" d="M89.88,-284.95C89.88,-284.95 28.12,-284.95 28.12,-284.95 22.12,-284.95 16.12,-278.95 16.12,-272.95 16.12,-272.95 16.12,-260.95 16.12,-260.95 16.12,-254.95 22.12,-248.95 28.12,-248.95 28.12,-248.95 89.88,-248.95 89.88,-248.95 95.88,-248.95 101.88,-254.95 101.88,-260.95 101.88,-260.95 101.88,-272.95 101.88,-272.95 101.88,-278.95 95.88,-284.95 89.88,-284.95"/>
+<text xml:space="preserve" text-anchor="middle" x="59" y="-263.55" font-family="DejaVu Sans" font-size="9.50" fill="#17202a">zero&#45;copy / fast</text>
+</g>
+<!-- l_orange -->
+<g id="br-node2" class="node">
+<title>l_orange</title>
+<path fill="#fff0d5" stroke="#d68910" stroke-width="1.2" d="M278.01,-284.95C278.01,-284.95 129.99,-284.95 129.99,-284.95 123.99,-284.95 117.99,-278.95 117.99,-272.95 117.99,-272.95 117.99,-260.95 117.99,-260.95 117.99,-254.95 123.99,-248.95 129.99,-248.95 129.99,-248.95 278.01,-248.95 278.01,-248.95 284.01,-248.95 290.01,-254.95 290.01,-260.95 290.01,-260.95 290.01,-272.95 290.01,-272.95 290.01,-278.95 284.01,-284.95 278.01,-284.95"/>
+<text xml:space="preserve" text-anchor="middle" x="204" y="-263.55" font-family="DejaVu Sans" font-size="9.50" fill="#17202a">CPU / cache / metadata overhead</text>
+</g>
+<!-- l_red -->
+<g id="br-node3" class="node">
+<title>l_red</title>
+<path fill="#fde2e1" stroke="#c0392b" stroke-width="1.2" d="M458.26,-284.95C458.26,-284.95 317.74,-284.95 317.74,-284.95 311.74,-284.95 305.74,-278.95 305.74,-272.95 305.74,-272.95 305.74,-260.95 305.74,-260.95 305.74,-254.95 311.74,-248.95 317.74,-248.95 317.74,-248.95 458.26,-248.95 458.26,-248.95 464.26,-248.95 470.26,-254.95 470.26,-260.95 470.26,-260.95 470.26,-272.95 470.26,-272.95 470.26,-278.95 464.26,-284.95 458.26,-284.95"/>
+<text xml:space="preserve" text-anchor="middle" x="388" y="-263.55" font-family="DejaVu Sans" font-size="9.50" fill="#17202a">hot payload copy or CPU ceiling</text>
+</g>
+<!-- sock -->
+<g id="br-node4" class="node">
+<title>sock</title>
+<path fill="#e3f6e8" stroke="#1e8449" stroke-width="1.2" d="M815.38,-284.95C815.38,-284.95 498.62,-284.95 498.62,-284.95 492.62,-284.95 486.62,-278.95 486.62,-272.95 486.62,-272.95 486.62,-260.95 486.62,-260.95 486.62,-254.95 492.62,-248.95 498.62,-248.95 498.62,-248.95 815.38,-248.95 815.38,-248.95 821.38,-248.95 827.38,-254.95 827.38,-260.95 827.38,-260.95 827.38,-272.95 827.38,-272.95 827.38,-278.95 821.38,-284.95 815.38,-284.95"/>
+<text xml:space="preserve" text-anchor="start" x="492.38" y="-267.68" font-family="DejaVu Sans" font-weight="bold" font-size="9.50" fill="#17202a">Socket receive queue (GRO/aggregated skb page_pool frags)</text>
+<text xml:space="preserve" text-anchor="start" x="528" y="-259.6" font-family="DejaVu Sans" font-size="8.00" fill="#17202a">socket data is already in page_pool pages; no NIC→kernel copy</text>
+</g>
+<!-- od1 -->
+<g id="br-node5" class="node">
+<title>od1</title>
+<path fill="#fde2e1" stroke="#c0392b" stroke-width="1.2" d="M412.13,-187.2C412.13,-187.2 219.87,-187.2 219.87,-187.2 213.87,-187.2 207.87,-181.2 207.87,-175.2 207.87,-175.2 207.87,-163.2 207.87,-163.2 207.87,-157.2 213.87,-151.2 219.87,-151.2 219.87,-151.2 412.13,-151.2 412.13,-151.2 418.13,-151.2 424.13,-157.2 424.13,-163.2 424.13,-163.2 424.13,-175.2 424.13,-175.2 424.13,-181.2 418.13,-187.2 412.13,-187.2"/>
+<text xml:space="preserve" text-anchor="start" x="266.88" y="-175.42" font-family="DejaVu Sans" font-weight="bold" font-size="9.50" fill="#17202a">TcpStream::read()</text>
+<text xml:space="preserve" text-anchor="start" x="213.62" y="-165.92" font-family="DejaVu Sans" font-size="9.50" fill="#17202a">copy skb frags → 1 MiB aligned user buffer</text>
+<text xml:space="preserve" text-anchor="start" x="257.12" y="-156.42" font-family="DejaVu Sans" font-weight="bold" font-size="9.50" fill="#17202a">CPU copy: ~260 MiB/s</text>
+</g>
+<!-- sock&#45;&gt;od1 -->
+<g id="br-edge6" class="edge">
+<title>sock&#45;&gt;od1</title>
+<path fill="none" stroke="#566573" stroke-width="1.2" d="M585.32,-248.37C524.48,-233.45 447,-214.45 447,-214.45 447,-214.45 410.17,-202.01 375.57,-190.32"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.2" points="376.38,-188.19 369.5,-188.27 374.93,-192.51 376.38,-188.19"/>
+<text xml:space="preserve" text-anchor="middle" x="549.05" y="-224.88" font-family="DejaVu Sans" font-size="8.50">direct_upload</text>
+</g>
+<!-- sp1 -->
+<g id="br-node8" class="node">
+<title>sp1</title>
+<path fill="#e3f6e8" stroke="#1e8449" stroke-width="1.2" d="M691.13,-187.2C691.13,-187.2 528.87,-187.2 528.87,-187.2 522.87,-187.2 516.87,-181.2 516.87,-175.2 516.87,-175.2 516.87,-163.2 516.87,-163.2 516.87,-157.2 522.87,-151.2 528.87,-151.2 528.87,-151.2 691.13,-151.2 691.13,-151.2 697.13,-151.2 703.13,-157.2 703.13,-163.2 703.13,-163.2 703.13,-175.2 703.13,-175.2 703.13,-181.2 697.13,-187.2 691.13,-187.2"/>
+<text xml:space="preserve" text-anchor="start" x="530.88" y="-175.42" font-family="DejaVu Sans" font-weight="bold" font-size="9.50" fill="#17202a">io_uring SPLICE socket → pipe</text>
+<text xml:space="preserve" text-anchor="start" x="522.62" y="-165.92" font-family="DejaVu Sans" font-size="9.50" fill="#17202a">zero&#45;copy skb pages into 1 MiB pipe</text>
+<text xml:space="preserve" text-anchor="start" x="555.25" y="-156.42" font-family="DejaVu Sans" font-size="9.50" fill="#17202a">io&#45;wq worker overhead</text>
+</g>
+<!-- sock&#45;&gt;sp1 -->
+<g id="br-edge7" class="edge">
+<title>sock&#45;&gt;sp1</title>
+<path fill="none" stroke="#566573" stroke-width="1.2" d="M643.13,-248.68C636.72,-240.69 630.5,-232.95 630.5,-232.95 630.5,-232.95 623.94,-212.87 618.24,-195.43"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.2" points="620.46,-194.88 616.27,-189.41 616.13,-196.29 620.46,-194.88"/>
+<text xml:space="preserve" text-anchor="middle" x="653.75" y="-224.88" font-family="DejaVu Sans" font-size="8.50">large_body</text>
+</g>
+<!-- v1 -->
+<g id="br-node11" class="node">
+<title>v1</title>
+<path fill="#fde2e1" stroke="#c0392b" stroke-width="1.2" d="M984.88,-187.2C984.88,-187.2 773.12,-187.2 773.12,-187.2 767.12,-187.2 761.12,-181.2 761.12,-175.2 761.12,-175.2 761.12,-163.2 761.12,-163.2 761.12,-157.2 767.12,-151.2 773.12,-151.2 773.12,-151.2 984.88,-151.2 984.88,-151.2 990.88,-151.2 996.88,-157.2 996.88,-163.2 996.88,-163.2 996.88,-175.2 996.88,-175.2 996.88,-181.2 990.88,-187.2 984.88,-187.2"/>
+<text xml:space="preserve" text-anchor="start" x="766.88" y="-175.42" font-family="DejaVu Sans" font-weight="bold" font-size="9.50" fill="#17202a">Large: splice to temp file, then hash_file()</text>
+<text xml:space="preserve" text-anchor="start" x="767.25" y="-165.92" font-family="DejaVu Sans" font-size="9.50" fill="#17202a">mmap() read&#45;only → OpenSSL SHA256_Update</text>
+<text xml:space="preserve" text-anchor="start" x="777" y="-156.42" font-family="DejaVu Sans" font-weight="bold" font-size="9.50" fill="#17202a">sha256_block_data_order 56–62% CPU</text>
+</g>
+<!-- sock&#45;&gt;v1 -->
+<g id="br-edge8" class="edge">
+<title>sock&#45;&gt;v1</title>
+<path fill="none" stroke="#566573" stroke-width="1.2" d="M697.72,-248.39C735.43,-232.12 791.52,-207.93 831.31,-190.77"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.2" points="831.8,-193.03 836.87,-188.37 830,-188.86 831.8,-193.03"/>
+<text xml:space="preserve" text-anchor="middle" x="767.08" y="-224.88" font-family="DejaVu Sans" font-size="8.50">verify</text>
+</g>
+<!-- r1 -->
+<g id="br-node13" class="node">
+<title>r1</title>
+<path fill="#e3f6e8" stroke="#1e8449" stroke-width="1.2" d="M1326.63,-187.2C1326.63,-187.2 1089.37,-187.2 1089.37,-187.2 1083.37,-187.2 1077.37,-181.2 1077.37,-175.2 1077.37,-175.2 1077.37,-163.2 1077.37,-163.2 1077.37,-157.2 1083.37,-151.2 1089.37,-151.2 1089.37,-151.2 1326.63,-151.2 1326.63,-151.2 1332.63,-151.2 1338.63,-157.2 1338.63,-163.2 1338.63,-163.2 1338.63,-175.2 1338.63,-175.2 1338.63,-181.2 1332.63,-187.2 1326.63,-187.2"/>
+<text xml:space="preserve" text-anchor="start" x="1101.88" y="-175.42" font-family="DejaVu Sans" font-weight="bold" font-size="9.50" fill="#17202a">io_uring SPLICE file → pipe → TCP socket</text>
+<text xml:space="preserve" text-anchor="start" x="1122.5" y="-165.92" font-family="DejaVu Sans" font-size="9.50" fill="#17202a">page&#45;cache pages into network skb</text>
+<text xml:space="preserve" text-anchor="start" x="1083.12" y="-156.42" font-family="DejaVu Sans" font-size="9.50" fill="#17202a">zero&#45;copy; ~99.6% kernel samples, ~2.7% memcpy</text>
+</g>
+<!-- sock&#45;&gt;r1 -->
+<g id="br-edge9" class="edge">
+<title>sock&#45;&gt;r1</title>
+<path fill="none" stroke="#566573" stroke-width="1.2" stroke-dasharray="5,2" d="M796.27,-248.37C914.46,-233.45 1065,-214.45 1065,-214.45 1065,-214.45 1105.88,-201.8 1143.92,-190.03"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.2" points="1144.21,-192.32 1149.75,-188.23 1142.87,-187.97 1144.21,-192.32"/>
+<text xml:space="preserve" text-anchor="middle" x="1005.22" y="-224.88" font-family="DejaVu Sans" font-size="8.50">GET</text>
+</g>
+<!-- od2 -->
+<g id="br-node6" class="node">
+<title>od2</title>
+<path fill="#fff0d5" stroke="#d68910" stroke-width="1.2" d="M422.51,-122.2C422.51,-122.2 187.49,-122.2 187.49,-122.2 181.49,-122.2 175.49,-116.2 175.49,-110.2 175.49,-110.2 175.49,-89 175.49,-89 175.49,-83 181.49,-77 187.49,-77 187.49,-77 422.51,-77 422.51,-77 428.51,-77 434.51,-83 434.51,-89 434.51,-89 434.51,-110.2 434.51,-110.2 434.51,-116.2 428.51,-122.2 422.51,-122.2"/>
+<text xml:space="preserve" text-anchor="start" x="257" y="-110.57" font-family="DejaVu Sans" font-weight="bold" font-size="9.50" fill="#17202a">pwrite(O_DIRECT)</text>
+<text xml:space="preserve" text-anchor="start" x="181.25" y="-101.07" font-family="DejaVu Sans" font-size="9.50" fill="#17202a">GUP pin user pages → ext4 iomap DIO → SATA DMA</text>
+<text xml:space="preserve" text-anchor="start" x="245" y="-91.57" font-family="DejaVu Sans" font-size="9.50" fill="#17202a">no page cache; ftruncate</text>
+<text xml:space="preserve" text-anchor="start" x="232.62" y="-82.07" font-family="DejaVu Sans" font-weight="bold" font-size="9.50" fill="#17202a">GUP + VIVT flush overhead</text>
+</g>
+<!-- od1&#45;&gt;od2 -->
+<g id="br-edge1" class="edge">
+<title>od1&#45;&gt;od2</title>
+<path fill="none" stroke="#566573" stroke-width="1.2" d="M313.17,-150.79C312.16,-144.61 311,-137.45 309.87,-130.52"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.2" points="312.15,-130.4 308.86,-124.35 307.66,-131.13 312.15,-130.4"/>
+</g>
+<!-- od3 -->
+<g id="br-node7" class="node">
+<title>od3</title>
+<path fill="#e8f0fe" stroke="#2f6fed" stroke-width="1.2" d="M371.51,-52C371.51,-52 238.49,-52 238.49,-52 232.49,-52 226.49,-46 226.49,-40 226.49,-40 226.49,-28 226.49,-28 226.49,-22 232.49,-16 238.49,-16 238.49,-16 371.51,-16 371.51,-16 377.51,-16 383.51,-22 383.51,-28 383.51,-28 383.51,-40 383.51,-40 383.51,-46 377.51,-52 371.51,-52"/>
+<text xml:space="preserve" text-anchor="start" x="232.25" y="-35.48" font-family="DejaVu Sans" font-weight="bold" font-size="9.50" fill="#17202a">fsync + rename + dir fsync</text>
+<text xml:space="preserve" text-anchor="start" x="268.25" y="-25.98" font-family="DejaVu Sans" font-size="9.50" fill="#17202a">SATA writeback</text>
+</g>
+<!-- od2&#45;&gt;od3 -->
+<g id="br-edge2" class="edge">
+<title>od2&#45;&gt;od3</title>
+<path fill="none" stroke="#566573" stroke-width="1.2" d="M305,-76.71C305,-71.52 305,-65.95 305,-60.61"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.2" points="307.28,-60.83 305,-54.33 302.73,-60.83 307.28,-60.83"/>
+</g>
+<!-- sp2 -->
+<g id="br-node9" class="node">
+<title>sp2</title>
+<path fill="#fde2e1" stroke="#c0392b" stroke-width="1.2" d="M706.88,-122.2C706.88,-122.2 471.12,-122.2 471.12,-122.2 465.12,-122.2 459.12,-116.2 459.12,-110.2 459.12,-110.2 459.12,-89 459.12,-89 459.12,-83 465.12,-77 471.12,-77 471.12,-77 706.88,-77 706.88,-77 712.88,-77 718.88,-83 718.88,-89 718.88,-89 718.88,-110.2 718.88,-110.2 718.88,-116.2 712.88,-122.2 706.88,-122.2"/>
+<text xml:space="preserve" text-anchor="start" x="496.75" y="-110.57" font-family="DejaVu Sans" font-weight="bold" font-size="9.50" fill="#17202a">io_uring SPLICE pipe → page cache</text>
+<text xml:space="preserve" text-anchor="start" x="464.88" y="-101.07" font-family="DejaVu Sans" font-size="9.50" fill="#17202a">copy pipe pages → ext4 folios (memcpy/copy_page)</text>
+<text xml:space="preserve" text-anchor="start" x="512.12" y="-91.57" font-family="DejaVu Sans" font-size="9.50" fill="#17202a">dirty pages + reclaim/writeback</text>
+<text xml:space="preserve" text-anchor="start" x="512.88" y="-82.07" font-family="DejaVu Sans" font-weight="bold" font-size="9.50" fill="#17202a">CPU copy: 17.7% of samples</text>
+</g>
+<!-- sp1&#45;&gt;sp2 -->
+<g id="br-edge3" class="edge">
+<title>sp1&#45;&gt;sp2</title>
+<path fill="none" stroke="#566573" stroke-width="1.2" d="M604.59,-150.79C602.63,-144.47 600.35,-137.14 598.15,-130.07"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.2" points="600.46,-129.82 596.36,-124.29 596.12,-131.17 600.46,-129.82"/>
+</g>
+<!-- sp3 -->
+<g id="br-node10" class="node">
+<title>sp3</title>
+<path fill="#fff0d5" stroke="#d68910" stroke-width="1.2" d="M689.26,-52C689.26,-52 488.74,-52 488.74,-52 482.74,-52 476.74,-46 476.74,-40 476.74,-40 476.74,-28 476.74,-28 476.74,-22 482.74,-16 488.74,-16 488.74,-16 689.26,-16 689.26,-16 695.26,-16 701.26,-22 701.26,-28 701.26,-28 701.26,-40 701.26,-40 701.26,-46 695.26,-52 689.26,-52"/>
+<text xml:space="preserve" text-anchor="start" x="482.5" y="-31.6" font-family="DejaVu Sans" font-weight="bold" font-size="9.50" fill="#17202a">fsync + writeback + rename + dir fsync</text>
+</g>
+<!-- sp2&#45;&gt;sp3 -->
+<g id="br-edge4" class="edge">
+<title>sp2&#45;&gt;sp3</title>
+<path fill="none" stroke="#566573" stroke-width="1.2" d="M589,-76.71C589,-71.52 589,-65.95 589,-60.61"/>
+<polygon fill="#566573" stroke="#566573" stroke-width="1.2" points="591.28,-60.83 589,-54.33 586.73,-60.83 591.28,-60.83"/>
+</g>
+<!-- v2 -->
+<g id="br-node12" class="node">
+<title>v2</title>
+<path fill="#fde2e1" stroke="#c0392b" stroke-width="1.2" d="M1040.63,-117.6C1040.63,-117.6 755.37,-117.6 755.37,-117.6 749.37,-117.6 743.37,-111.6 743.37,-105.6 743.37,-105.6 743.37,-93.6 743.37,-93.6 743.37,-87.6 749.37,-81.6 755.37,-81.6 755.37,-81.6 1040.63,-81.6 1040.63,-81.6 1046.63,-81.6 1052.63,-87.6 1052.63,-93.6 1052.63,-93.6 1052.63,-105.6 1052.63,-105.6 1052.63,-111.6 1046.63,-117.6 1040.63,-117.6"/>
+<text xml:space="preserve" text-anchor="start" x="749.12" y="-101.07" font-family="DejaVu Sans" font-weight="bold" font-size="9.50" fill="#17202a">Small/chunked: read_body() 128 KiB buffer + write_all()</text>
+<text xml:space="preserve" text-anchor="start" x="755.5" y="-91.57" font-family="DejaVu Sans" font-size="9.50" fill="#17202a">skb→user + user→page&#45;cache copies; hash while receiving</text>
+</g>
+<!-- v1&#45;&gt;v2 -->
+</g>
+</svg>
+      </div>
+      <figcaption>
+        Figure 2 — Branch comparison from the socket receive queue to disk. Red boxes are full-payload
+        CPU copies or the SHA-256 ceiling; green boxes are zero-copy steps; orange boxes are CPU/cache/
+        metadata overhead.
+      </figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="copy-ledger">
+  <div class="card">
+    <h2>Copy ledger: how many payload copies?</h2>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Path / condition</th>
+            <th>Socket → pipe</th>
+            <th>Socket → user</th>
+            <th>Pipe → page cache</th>
+            <th>User → disk / page cache</th>
+            <th>Payload CPU copies</th>
+            <th>Measured / note</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>O_DIRECT</strong><br><code>--direct-io</code>, <code>--no-verify-upload</code>, fixed length ≥64 KiB</td>
+            <td>—</td>
+            <td><span class="tag red">Yes</span> <code>read()</code></td>
+            <td>— (no page cache)</td>
+            <td>SATA DMA from user buffer</td>
+            <td><strong>1</strong></td>
+            <td>66.4 MiB/s; <code>memcpy</code> 14.5%, VIVT/GUP overhead</td>
+          </tr>
+          <tr>
+            <td><strong>Buffered splice</strong><br><code>--no-verify-upload</code>, no <code>--direct-io</code>, ≥64 KiB</td>
+            <td><span class="tag green">Zero-copy</span></td>
+            <td>—</td>
+            <td><span class="tag red">Yes</span> <code>memcpy/copy_page</code></td>
+            <td>writeback → SATA DMA</td>
+            <td><strong>1</strong> + writeback</td>
+            <td>47.4 MiB/s; splice workers ~59%, <code>memcpy</code> 17.7%</td>
+          </tr>
+          <tr>
+            <td><strong>Verified large</strong><br>default verify, fixed length ≥64 KiB</td>
+            <td><span class="tag green">Zero-copy</span></td>
+            <td>—</td>
+            <td><span class="tag red">Yes</span></td>
+            <td>SHA-256 mmap scan + writeback</td>
+            <td><strong>1</strong> + SHA-256</td>
+            <td>12.9 MiB/s; SHA-256 56–62% CPU</td>
+          </tr>
+          <tr>
+            <td><strong>Small / chunked</strong><br>below 64 KiB or <code>Transfer-Encoding: chunked</code></td>
+            <td>—</td>
+            <td><span class="tag red">Yes</span> <code>io_buf</code></td>
+            <td>—</td>
+            <td><span class="tag red">Yes</span> <code>write_all()</code> → page cache</td>
+            <td><strong>2</strong> (+ SHA if verify)</td>
+            <td>Chunk parser + two copies per byte; metadata/controls suffer</td>
+          </tr>
+          <tr>
+            <td><strong>Restore / GET</strong></td>
+            <td>file → pipe <span class="tag green">Zero-copy</span></td>
+            <td>—</td>
+            <td>pipe → socket <span class="tag green">Zero-copy</span></td>
+            <td>page-cache pages → network skb</td>
+            <td><strong>0</strong></td>
+            <td>99.6 MiB/s; 99.6%+ kernel, ~2.7% memcpy</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="bottlenecks">
+  <div class="card">
+    <h2>Current bottlenecks, ranked</h2>
+    <div class="grid-2">
+      <div class="callout red" style="margin:0">
+        <strong class="title">1. Single 1 GHz Feroceon core / blocking connection model</strong>
+        There is only one CPU. TCP softirq/GRO, io_uring workers or the Rust connection thread, cache
+        maintenance, filesystem and SATA completion all time-slice on it. Restic opens 5 parallel
+        connections, which helps overlap waits (disk/network) but does not create CPU parallelism.
+        Userspace Rust logic is tiny (~4.3% of samples buffered, ~0.8% DSO direct); almost all work is
+        kernel or crypto.
+      </div>
+      <div class="callout red" style="margin:0">
+        <strong class="title">2. Payload copy: <code>read()</code> or pipe→page cache</strong>
+        <code>memcpy</code> is the top hot symbol. In raw iperf RX it is 47.3% of all samples (~52% of
+        active CPU), copying skb fragments into the iperf user buffer. In O_DIRECT upload it is 14.5%
+        plus <code>__copy_to_user_memcpy</code> 0.9% and <code>__skb_datagram_iter</code> 1.3%. In
+        buffered splice upload it is 17.7% for pipe→page-cache copying. Each upload path copies the
+        payload once on the CPU; the restore path copies zero times.
+      </div>
+      <div class="callout red" style="margin:0">
+        <strong class="title">3. Verified upload SHA-256 (default mode)</strong>
+        With verification enabled, OpenSSL <code>sha256_block_data_order</code> dominates 56–62% of
+        samples and limits throughput to ~12.9 MiB/s. This is a CPU compute ceiling, not memory copy or
+        disk; no CESA acceleration is usable for this modern SHA-256 workload on this kernel.
+      </div>
+      <div class="callout orange" style="margin:0">
+        <strong class="title">4. Buffered splice: page cache copy + writeback/reclaim</strong>
+        Buffered splice adds folio allocation, dirty-page accounting, writeback and reclaim on top of
+        the pipe→page-cache <code>memcpy</code>. <code>iou-wrk-*</code> workers account for ~59% of
+        samples; <code>get_page_from_freelist</code>, <code>__folio_mark_dirty</code>, kswapd and ext4
+        metadata appear in profiles. This is why O_DIRECT is ~19 MiB/s faster.
+      </div>
+      <div class="callout orange" style="margin:0">
+        <strong class="title">5. VIVT cache maintenance and DMA coherency</strong>
+        Feroceon has non-coherent VIVT caches; every DMA-visible range needs clean/invalidate or
+        explicit syncs. Profiles show <code>feroceon_l2_inv_range</code> 3.0%,
+        <code>feroceon_flush_user_cache_range</code> 2.4% and
+        <code>feroceon_range_flush_kern_dcache_area</code> 1.3% in O_DIRECT upload; raw RX shows
+        <code>feroceon_l2_inv_range</code> 4.0% and <code>arch_sync_dma_for_device</code> 1.9%.
+        The page_pool non-speculating optimization removes redundant post-DMA L2 invalidation, but
+        cache work still competes with payload copying.
+      </div>
+      <div class="callout orange" style="margin:0">
+        <strong class="title">6. O_DIRECT <code>pwrite</code> GUP/page-table work</strong>
+        The direct path avoids the page cache but still pins user pages and walks page tables for each
+        1 MiB BIO (<code>__get_user_pages</code> visible, plus <code>pwrite</code> kernel time).
+        <code>--direct-prealoc</code> and 512 vs 4096 alignment were measured as negligible.
+      </div>
+      <div class="callout orange" style="margin:0">
+        <strong class="title">7. GRO and network-stack control work (~9.5%)</strong>
+        GRO/header parsing, flow matching, frag metadata and TCP processing cost about 9.5% of raw RX
+        CPU. This is not a payload copy and cannot be moved to a DMA engine; disabling GRO regresses
+        throughput. GRO is already zero-copy for payload fragments.
+      </div>
+      <div class="callout green" style="margin:0">
+        <strong class="title">Not the bottleneck: disk bandwidth, NIC DMA, restore</strong>
+        SSD sequential bandwidth is ~270–282 MiB/s, far above upload rates; SATA completion appears
+        (~2.3% <code>ata_scsi_queuecmd</code>) but is not the throughput cap. NIC RX uses page_pool
+        zero-copy, and restore at ~99.6 MiB/s is already splice zero-copy. Per-blob fsync/rename can
+        matter for many tiny blobs/small files, but not for large-stream throughput.
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="profiles">
+  <div class="card">
+    <h2>CPU profiles behind the numbers</h2>
+    <p class="small">
+      Bars show top <strong>exclusive</strong> symbols as percent of all CPU-clock samples, as recorded
+      with <code>perf record -e cpu-clock -a -F 99</code> on the board. They are not additive (other
+      symbols are omitted), and some profiles include an idle tail after the transfer. Raw RX is from
+      the rxopt kernel (900 Mbit/s run); server profiles are from the O_DIRECT/buffered 4 KiB ext4
+      benchmark profiles (8 s window around a ~5.5 s 260 MiB backup). 7.4-rc7 shows the same pattern.
+    </p>
+    <div class="profile-grid">
+      <div class="profile-card">
+        <h4>Raw iperf3 RX — 900 Mbit/s</h4>
+        <p class="small">Normal TCP RX; user-buffer copy dominates. Idle tail: <code>cpuidle</code> 9.2%.</p>
+        <svg viewBox="0 0 430 232" role="img" aria-label="CPU profile top symbols">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<g><title>memcpy: 47.3%</title>
+<text x="0" y="18" font-family="DejaVu Sans, sans-serif" font-size="9.3" fill="#17202a">memcpy</text>
+<rect x="202" y="8" width="158" height="12" rx="2" fill="#edf2f7"/>
+<rect x="202" y="8" width="149.47" height="12" rx="2" fill="#c0392b"/>
+<text x="425" y="18" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="9.3" font-weight="700" fill="#17202a">47.3%</text>
+</g>
+<g><title>GRO stack (combined): 9.5%</title>
+<text x="0" y="40" font-family="DejaVu Sans, sans-serif" font-size="9.3" fill="#17202a">GRO stack (combined)</text>
+<rect x="202" y="30" width="158" height="12" rx="2" fill="#edf2f7"/>
+<rect x="202" y="30" width="30.02" height="12" rx="2" fill="#d68910"/>
+<text x="425" y="40" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="9.3" font-weight="700" fill="#17202a">9.5%</text>
+</g>
+<g><title>cpuidle (1 s tail): 9.2%</title>
+<text x="0" y="62" font-family="DejaVu Sans, sans-serif" font-size="9.3" fill="#17202a">cpuidle (1 s tail)</text>
+<rect x="202" y="52" width="158" height="12" rx="2" fill="#edf2f7"/>
+<rect x="202" y="52" width="29.07" height="12" rx="2" fill="#8a99a8"/>
+<text x="425" y="62" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="9.3" font-weight="700" fill="#17202a">9.2%</text>
+</g>
+<g><title>feroceon_l2_inv_range: 4.0%</title>
+<text x="0" y="84" font-family="DejaVu Sans, sans-serif" font-size="9.3" fill="#17202a">feroceon_l2_inv_range</text>
+<rect x="202" y="74" width="158" height="12" rx="2" fill="#edf2f7"/>
+<rect x="202" y="74" width="12.64" height="12" rx="2" fill="#d68910"/>
+<text x="425" y="84" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="9.3" font-weight="700" fill="#17202a">4.0%</text>
+</g>
+<g><title>mv643xx_eth_poll: 2.8%</title>
+<text x="0" y="106" font-family="DejaVu Sans, sans-serif" font-size="9.3" fill="#17202a">mv643xx_eth_poll</text>
+<rect x="202" y="96" width="158" height="12" rx="2" fill="#edf2f7"/>
+<rect x="202" y="96" width="8.85" height="12" rx="2" fill="#d68910"/>
+<text x="425" y="106" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="9.3" font-weight="700" fill="#17202a">2.8%</text>
+</g>
+<g><title>__skb_datagram_iter: 2.1%</title>
+<text x="0" y="128" font-family="DejaVu Sans, sans-serif" font-size="9.3" fill="#17202a">__skb_datagram_iter</text>
+<rect x="202" y="118" width="158" height="12" rx="2" fill="#edf2f7"/>
+<rect x="202" y="118" width="6.64" height="12" rx="2" fill="#2f6fed"/>
+<text x="425" y="128" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="9.3" font-weight="700" fill="#17202a">2.1%</text>
+</g>
+<g><title>arch_sync_dma_for_device: 1.9%</title>
+<text x="0" y="150" font-family="DejaVu Sans, sans-serif" font-size="9.3" fill="#17202a">arch_sync_dma_for_device</text>
+<rect x="202" y="140" width="158" height="12" rx="2" fill="#edf2f7"/>
+<rect x="202" y="140" width="6.00" height="12" rx="2" fill="#d68910"/>
+<text x="425" y="150" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="9.3" font-weight="700" fill="#17202a">1.9%</text>
+</g>
+<g><title>__copy_to_user_memcpy: 1.4%</title>
+<text x="0" y="172" font-family="DejaVu Sans, sans-serif" font-size="9.3" fill="#17202a">__copy_to_user_memcpy</text>
+<rect x="202" y="162" width="158" height="12" rx="2" fill="#edf2f7"/>
+<rect x="202" y="162" width="4.42" height="12" rx="2" fill="#c0392b"/>
+<text x="425" y="172" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="9.3" font-weight="700" fill="#17202a">1.4%</text>
+</g>
+<g><title>handle_softirqs: 1.3%</title>
+<text x="0" y="194" font-family="DejaVu Sans, sans-serif" font-size="9.3" fill="#17202a">handle_softirqs</text>
+<rect x="202" y="184" width="158" height="12" rx="2" fill="#edf2f7"/>
+<rect x="202" y="184" width="4.11" height="12" rx="2" fill="#2f6fed"/>
+<text x="425" y="194" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="9.3" font-weight="700" fill="#17202a">1.3%</text>
+</g>
+<g><title>memset: 0.6%</title>
+<text x="0" y="216" font-family="DejaVu Sans, sans-serif" font-size="9.3" fill="#17202a">memset</text>
+<rect x="202" y="206" width="158" height="12" rx="2" fill="#edf2f7"/>
+<rect x="202" y="206" width="2.00" height="12" rx="2" fill="#2f6fed"/>
+<text x="425" y="216" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="9.3" font-weight="700" fill="#17202a">0.6%</text>
+</g>
+</svg>
+      </div>
+      <div class="profile-card">
+        <h4>O_DIRECT upload — 260 MiB backup</h4>
+        <p class="small">Page cache gone. <code>swapper</code> 41.2% (idle tail in 8 s window); Rust process kernel time 53.7%.</p>
+        <svg viewBox="0 0 430 188" role="img" aria-label="CPU profile top symbols">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<g><title>memcpy: 14.5%</title>
+<text x="0" y="18" font-family="DejaVu Sans, sans-serif" font-size="9.3" fill="#17202a">memcpy</text>
+<rect x="202" y="8" width="158" height="12" rx="2" fill="#edf2f7"/>
+<rect x="202" y="8" width="143.19" height="12" rx="2" fill="#c0392b"/>
+<text x="425" y="18" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="9.3" font-weight="700" fill="#17202a">14.5%</text>
+</g>
+<g><title>feroceon_l2_inv_range: 3.0%</title>
+<text x="0" y="40" font-family="DejaVu Sans, sans-serif" font-size="9.3" fill="#17202a">feroceon_l2_inv_range</text>
+<rect x="202" y="30" width="158" height="12" rx="2" fill="#edf2f7"/>
+<rect x="202" y="30" width="29.62" height="12" rx="2" fill="#d68910"/>
+<text x="425" y="40" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="9.3" font-weight="700" fill="#17202a">3.0%</text>
+</g>
+<g><title>feroceon_flush_user_cache_range: 2.4%</title>
+<text x="0" y="62" font-family="DejaVu Sans, sans-serif" font-size="9.3" fill="#17202a">feroceon_flush_user_cache_range</text>
+<rect x="202" y="52" width="158" height="12" rx="2" fill="#edf2f7"/>
+<rect x="202" y="52" width="23.70" height="12" rx="2" fill="#d68910"/>
+<text x="425" y="62" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="9.3" font-weight="700" fill="#17202a">2.4%</text>
+</g>
+<g><title>ata_scsi_queuecmd: 2.3%</title>
+<text x="0" y="84" font-family="DejaVu Sans, sans-serif" font-size="9.3" fill="#17202a">ata_scsi_queuecmd</text>
+<rect x="202" y="74" width="158" height="12" rx="2" fill="#edf2f7"/>
+<rect x="202" y="74" width="22.71" height="12" rx="2" fill="#2f6fed"/>
+<text x="425" y="84" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="9.3" font-weight="700" fill="#17202a">2.3%</text>
+</g>
+<g><title>__skb_datagram_iter: 1.3%</title>
+<text x="0" y="106" font-family="DejaVu Sans, sans-serif" font-size="9.3" fill="#17202a">__skb_datagram_iter</text>
+<rect x="202" y="96" width="158" height="12" rx="2" fill="#edf2f7"/>
+<rect x="202" y="96" width="12.84" height="12" rx="2" fill="#2f6fed"/>
+<text x="425" y="106" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="9.3" font-weight="700" fill="#17202a">1.3%</text>
+</g>
+<g><title>feroceon_range_flush_kern_dcache_area: 1.3%</title>
+<text x="0" y="128" font-family="DejaVu Sans, sans-serif" font-size="9.3" fill="#17202a">feroceon_range_flush_kern_dcache_area</text>
+<rect x="202" y="118" width="158" height="12" rx="2" fill="#edf2f7"/>
+<rect x="202" y="118" width="12.84" height="12" rx="2" fill="#d68910"/>
+<text x="425" y="128" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="9.3" font-weight="700" fill="#17202a">1.3%</text>
+</g>
+<g><title>__copy_to_user_memcpy: 0.9%</title>
+<text x="0" y="150" font-family="DejaVu Sans, sans-serif" font-size="9.3" fill="#17202a">__copy_to_user_memcpy</text>
+<rect x="202" y="140" width="158" height="12" rx="2" fill="#edf2f7"/>
+<rect x="202" y="140" width="8.89" height="12" rx="2" fill="#c0392b"/>
+<text x="425" y="150" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="9.3" font-weight="700" fill="#17202a">0.9%</text>
+</g>
+<g><title>__get_user_pages: 0.6%</title>
+<text x="0" y="172" font-family="DejaVu Sans, sans-serif" font-size="9.3" fill="#17202a">__get_user_pages</text>
+<rect x="202" y="162" width="158" height="12" rx="2" fill="#edf2f7"/>
+<rect x="202" y="162" width="5.92" height="12" rx="2" fill="#d68910"/>
+<text x="425" y="172" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="9.3" font-weight="700" fill="#17202a">0.6%</text>
+</g>
+</svg>
+      </div>
+      <div class="profile-card">
+        <h4>Buffered splice upload — 260 MiB backup</h4>
+        <p class="small"><code>iou-wrk-*</code> splice workers ~59% of samples; <code>swapper</code> 23.1% (idle tail); Rust process 4.3%.</p>
+        <svg viewBox="0 0 430 144" role="img" aria-label="CPU profile top symbols">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<g><title>memcpy: 17.7%</title>
+<text x="0" y="18" font-family="DejaVu Sans, sans-serif" font-size="9.3" fill="#17202a">memcpy</text>
+<rect x="202" y="8" width="158" height="12" rx="2" fill="#edf2f7"/>
+<rect x="202" y="8" width="139.83" height="12" rx="2" fill="#c0392b"/>
+<text x="425" y="18" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="9.3" font-weight="700" fill="#17202a">17.7%</text>
+</g>
+<g><title>ata_scsi_queuecmd: 3.0%</title>
+<text x="0" y="40" font-family="DejaVu Sans, sans-serif" font-size="9.3" fill="#17202a">ata_scsi_queuecmd</text>
+<rect x="202" y="30" width="158" height="12" rx="2" fill="#edf2f7"/>
+<rect x="202" y="30" width="23.70" height="12" rx="2" fill="#2f6fed"/>
+<text x="425" y="40" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="9.3" font-weight="700" fill="#17202a">3.0%</text>
+</g>
+<g><title>feroceon_l2_inv_range: 2.9%</title>
+<text x="0" y="62" font-family="DejaVu Sans, sans-serif" font-size="9.3" fill="#17202a">feroceon_l2_inv_range</text>
+<rect x="202" y="52" width="158" height="12" rx="2" fill="#edf2f7"/>
+<rect x="202" y="52" width="22.91" height="12" rx="2" fill="#d68910"/>
+<text x="425" y="62" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="9.3" font-weight="700" fill="#17202a">2.9%</text>
+</g>
+<g><title>copy_page (quick-run profile): 1.8%</title>
+<text x="0" y="84" font-family="DejaVu Sans, sans-serif" font-size="9.3" fill="#17202a">copy_page (quick-run profile)</text>
+<rect x="202" y="74" width="158" height="12" rx="2" fill="#edf2f7"/>
+<rect x="202" y="74" width="14.22" height="12" rx="2" fill="#c0392b"/>
+<text x="425" y="84" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="9.3" font-weight="700" fill="#17202a">1.8%</text>
+</g>
+<g><title>get_page_from_freelist: 1.6%</title>
+<text x="0" y="106" font-family="DejaVu Sans, sans-serif" font-size="9.3" fill="#17202a">get_page_from_freelist</text>
+<rect x="202" y="96" width="158" height="12" rx="2" fill="#edf2f7"/>
+<rect x="202" y="96" width="12.64" height="12" rx="2" fill="#d68910"/>
+<text x="425" y="106" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="9.3" font-weight="700" fill="#17202a">1.6%</text>
+</g>
+<g><title>__folio_mark_dirty: 1.3%</title>
+<text x="0" y="128" font-family="DejaVu Sans, sans-serif" font-size="9.3" fill="#17202a">__folio_mark_dirty</text>
+<rect x="202" y="118" width="158" height="12" rx="2" fill="#edf2f7"/>
+<rect x="202" y="118" width="10.27" height="12" rx="2" fill="#d68910"/>
+<text x="425" y="128" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="9.3" font-weight="700" fill="#17202a">1.3%</text>
+</g>
+</svg>
+      </div>
+    </div>
+    <div class="footnote">
+      Buffered quick-run profile also shows <code>copy_page</code> 1.8% and
+      <code>mv643xx_eth_poll</code> 1.9%; verified uploads are dominated by userspace OpenSSL
+      <code>sha256_block_data_order</code> (56–62% of samples) with only ~4.9–6.0% kernel
+      <code>memcpy</code>.
+    </div>
+  </div>
+</section>
+
+<section id="xor">
+  <div class="card">
+    <h2>Where XOR DMA could fit (and where it cannot)</h2>
+    <div class="grid-2">
+      <div class="callout orange" style="margin:0">
+        <strong class="title">Measured on this board: XOR <code>DMA_MEMCPY</code> is real but not a drop-in</strong>
+        <ul>
+          <li>Both Orion XOR engines probe with <code>xor cpy intr</code>; dmaengine exposes
+              <code>dma0chan0</code> and <code>dma1chan0</code>.</li>
+          <li>Live benchmark: 1 MiB raw DMA copy ~484 MiB/s; with per-transfer VIVT
+              <code>dma_map/unmap</code> ~293 MiB/s; 642 × 1448 B fragmented chain (unaligned offsets)
+              verified correct at ~302–359 MiB/s.</li>
+          <li><code>perf stat</code> over 255 MiB of skb-like fragments: CPU copy ~1.02 s CPU / 0.98 s wall;
+              XOR chain mapped once ~0.28 s CPU / 0.84 s wall; XOR with batch map/sync ~0.51 s CPU /
+              1.11 s wall. XOR saves ~50–70% of copy CPU, not 100%.</li>
+          <li>There is no userspace API. A real offload needs a custom kernel splice sink/char device
+              (or equivalent io_uring op) to copy skb/pipe pages into a pinned aligned buffer, plus
+              explicit cache management; projected upload gain ~10–20% on the O_DIRECT path.</li>
+        </ul>
+      </div>
+      <div class="callout green" style="margin:0">
+        <strong class="title">Do not aim XOR at GRO</strong>
+        GRO does not copy TCP payload. <code>skb_gro_receive()</code> moves <code>skb_frag_t</code>
+        descriptors and adjusts metadata; the only copy in <code>napi_gro_frags()</code> is a tiny
+        header pull. XOR cannot parse headers, match flows, or compute TCP checksum (one's-complement
+        sum, not XOR), and its 128-byte minimum + descriptor/IRQ/cache overhead would make it far
+        worse than the CPU for header-size copies. Forcing GRO to linearize payloads with DMA would
+        add a full copy to today's zero-copy design.
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="appendix">
+  <div class="card">
+    <h2>Source map and methodology</h2>
+    <div class="grid-2">
+      <div>
+        <h3>Code references</h3>
+        <ul>
+          <li><code>rust-restic-rest/src/main.rs</code> — CLI flags, listener, per-connection thread spawn.</li>
+          <li><code>rust-restic-rest/src/server.rs</code> — HTTP parser, <code>handle_save_blob()</code>,
+              <code>direct_upload_to_file()</code>, <code>splice_upload_to_file()</code>,
+              <code>hash_file()</code>, <code>read_body()</code>, fsync/rename/dir fsync.</li>
+          <li><code>rust-restic-rest/src/uring.rs</code> — raw io_uring <code>IORING_OP_SPLICE</code>
+              wrappers, 32-entry ring, uncached ring mappings on VIVT ARM.</li>
+          <li><code>rust-restic-rest/src/sha256.rs</code> — OpenSSL static libcrypto SHA-256 binding.</li>
+          <li><code>linux/drivers/net/ethernet/marvell/mv643xx_eth.c</code> — page_pool RX,
+              <code>rxq_refill()</code>, <code>rxq_process()</code>, <code>napi_gro_frags()</code>.</li>
+          <li><code>linux/net/core/gro.c</code> — <code>skb_gro_receive()</code>,
+              <code>napi_gro_frags()</code>, header pulls.</li>
+          <li><code>linux/net/ipv4/tcp_input.c</code> — TCP receive queue and socket handoff.</li>
+          <li><code>linux/arch/arm/mm/cache-feroceon-l2.c</code>, <code>dma-mapping.c</code> — VIVT cache
+              maintenance and DMA syncs.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Measurement notes</h3>
+        <ul>
+          <li>Board: ix2-200, Kirkwood 88F6281, single Feroceon 88FR131 @ 1 GHz (ARMv5TE), 256 MB RAM,
+              32 MB NAND, SATA SSD on <code>/dev/sda1</code> (ext4 4 KiB or XFS v5 in earlier runs).</li>
+          <li>Kernel: <code>linux/</code> 7.4-rc7 <code>ix2-200</code> branch, commit
+              <code>31860a0fd0cc-dirty</code> (<code>#5</code>), including page_pool RX, rxopt VIVT/GRO
+              changes, WireGuard optimizations, VIVT uncached io_uring rings, and cpuidle work.</li>
+          <li>No hardware PMU: profiling uses <code>perf record -e cpu-clock -a -F 99</code>;
+              percentages are exclusive symbol shares over the recording window.</li>
+          <li>Throughput table: 1.019 GiB dataset, restic 0.20.0 host client, direct GbE, fresh repo
+              per run, CPU governor <code>performance</code>, restored data verified with
+              <code>cmp</code>/<code>diff</code>.</li>
+          <li>Figure 1 and Figure 2 were rendered from Graphviz <code>dot</code> source and embedded
+              inline so this page is self-contained.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footnote">
+      Generated from the repository documentation and source tree; numbers are from
+      <code>BENCHMARKS.md</code>, <code>rust-restic-rest/README.md</code>, and live XOR microbenchmarks
+      on the board. The board's current kernel is CPU-bound on a single ARMv5TE core; treat small
+      percentage differences as run-to-run noise.
+    </div>
+  </div>
+</section>
+</div>
+</body>
+</html>

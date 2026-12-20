@@ -1,0 +1,62 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 990  of event 'cpu-clock'
+# Event count (approx.): 9999999900
+#
+# Overhead  Symbol                                    IPC   [IPC Coverage]
+# ........  ........................................  ....................
+#
+    27.58%  [k] cpuidle_enter_state                   -      -
+     4.44%  [k] feroceon_l2_clean_range               -      -
+     4.04%  [k] feroceon_l2_inv_range                 -      -
+     3.84%  [k] ata_scsi_queuecmd                     -      -
+     3.84%  [k] mv_xor_prep_dma_xor                   -      -
+     2.53%  [k] dev_gro_receive                       -      -
+     2.42%  [k] xor_dio_splice_write                  -      -
+     2.12%  [k] crc32c                                -      -
+     2.12%  [k] mv_xor_tx_submit                      -      -
+     1.62%  [k] arch_sync_dma_for_device              -      -
+     1.62%  [k] inet_gro_receive                      -      -
+     1.62%  [k] mv643xx_eth_poll                      -      -
+     1.62%  [k] mv_chan_slot_cleanup                  -      -
+     1.62%  [k] tcp_gro_receive                       -      -
+     1.52%  [k] finish_task_switch                    -      -
+     1.52%  [k] napi_gro_frags                        -      -
+     1.52%  [k] splice_to_pipe                        -      -
+     1.21%  [k] feroceon_range_dma_clean_range        -      -
+     1.11%  [k] handle_softirqs                       -      -
+     1.01%  [k] memcpy                                -      -
+     1.01%  [k] release_segs                          -      -
+     0.91%  [k] feroceon_range_dma_flush_range        -      -
+     0.91%  [k] mv_xor_add_io_win                     -      -
+     0.81%  [k] __splice_from_pipe                    -      -
+     0.81%  [k] dma_direct_map_phys                   -      -
+     0.81%  [k] dma_unmap_phys                        -      -
+     0.71%  [k] dma_map_page_attrs                    -      -
+     0.71%  [k] rxq_refill                            -      -
+     0.71%  [k] skb_gro_receive                       -      -
+     0.61%  [k] arch_sync_dma_for_cpu                 -      -
+     0.61%  [k] tcp_v4_rcv                            -      -
+     0.51%  [k] __local_bh_enable_ip                  -      -
+     0.51%  [k] __splice_segment                      -      -
+     0.51%  [k] generic_pipe_buf_release              -      -
+     0.51%  [k] tcp_ack                               -      -
+     0.51%  [k] tcp_rcv_established                   -      -
+     0.40%  [k] __free_frozen_pages                   -      -
+     0.40%  [k] __skb_splice_bits                     -      -
+     0.40%  [k] __xa_alloc                            -      -
+     0.40%  [k] free_one_page                         -      -
+     0.40%  [k] ip_rcv_core                           -      -
+     0.40%  [k] ip_rcv_finish_core                    -      -
+     0.40%  [k] raw_local_deliver                     -      -
+     0.40%  [k] release_source_dma                    -      -
+     0.40%  [k] tcp_data_queue                        -      -
+     0.40%  [k] try_to_wake_up                        -      -
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#
