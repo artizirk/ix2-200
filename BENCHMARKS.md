@@ -1319,6 +1319,81 @@ Follow-up commits (`35a2e7992996..a720af760603`, `#35`, `uImage.7.4-wgopt3`):
   `memset` 1.0%; `poly1305_update`/`init`/`emit`, `__crypto_memneq`, and
   `__chacha20poly1305_decrypt` all dropped below 0.4%.
 
+### IPsec ESP-null + CESA HMAC-SHA1 (`7.4-rc7 #37–#38`, `uImage.7.4-espnull`)
+
+Added a dedicated MAC-only CESA AEAD driver (`authenc(hmac(sha1),ecb(cipher_null))`,
+driver `mv-authenc-hmac-sha1-ecb-cipher-null`, priority 4000) in
+`linux/drivers/crypto/marvell/cesa/{aead.c,cesa.c,cesa.h}` and enabled `CONFIG_CRYPTO_NULL=y`.
+The driver uses `CESA_SA_DESC_CFG_OP_MAC_ONLY | CESA_SA_DESC_CFG_MACM_HMAC_SHA1` with the
+compact 96 B hash SRAM layout (1920 B single-chunk, 4 TDMA descriptors in `mv_cesa_fast_slot`),
+zero SRAM→DRAM payload writeback, and `DMA_TO_DEVICE`-only mapping for in-place IPsec packets
+(eliminating post-DMA L1/L2 payload invalidation on both RX and TX).
+
+**Raw `iperf3` TCP over GbE (MTU 1500, 10 s `-P 1`, ESP transport mode):**
+
+| Tunnel / Cipher / Backend | RX (host → board) | TX (board → host) | Min RTT | CESA IRQs (RX / TX) |
+|---|---:|---:|---:|---:|
+| **IPsec ESP-null + CESA HMAC-SHA1 (`eth1 gro off`, `ts=0`)** | **208 / 205 Mbit/s** (0 retr) | **92.8 / 92.7 Mbit/s** (0 retr) | — | — |
+| **IPsec ESP-null + CESA HMAC-SHA1 (default)** | **193 / 191 Mbit/s** (2 retr) | **88.9 / 88.8 Mbit/s** (0 retr) | **0.338 ms** | 117,322 / 117,809 |
+| IPsec ESP-null + CPU HMAC-SHA1 (CESA unbound) | 112 / 110 Mbit/s (109 retr) | 70.8 / 70.7 Mbit/s (0 retr) | 0.299 ms | 0 / 0 |
+| IPsec AES-128-CBC + CESA HMAC-SHA1 (same kernel) | 180 / 179 Mbit/s (0 retr) | 84.2 / 84.1 Mbit/s (0 retr) | 0.358 ms | 67,016 / 113,302 |
+
+**`rust-restic-rest` 1.019 GiB (`1043.5 MiB`) backup & restore (`--no-verify-upload`, ext4, `cmp`-verified):**
+
+| Mode | Backup | Backup rate | Restore | Restore rate | CESA IRQs (backup / restore) |
+|---|---:|---:|---:|---:|---:|
+| **ESP-null + CESA, O_DIRECT (`eth1 gro off`, `ts=0`)** | **50.31 s** | **20.74 MiB/s** | **95.57 s** | **10.92 MiB/s** | 516,796 / 1,150,718 |
+| ESP-null + CESA, O_DIRECT (default) | 52.20 s | **19.99 MiB/s** | 96.75 s | **10.79 MiB/s** | 563,108 / 1,149,524 |
+| ESP-null + CESA, buffered splice (default) | 62.22 s | **16.77 MiB/s** | — | — | 608,383 / — |
+
+Profiling (`perf record -e cpu-clock -a -F 99`):
+- CESA completely eliminates CPU `sha1_block_data_order` (**50.5% → 0%**) and drops `cpuidle`
+  from 10.5% (AES-CBC) to **5.6% (`iperf3` RX) / 0% (restic backup)**.
+- Remaining RX/backup ceiling is 100% per-packet Linux IPsec/TCP CPU overhead: `memcpy` 12.8%,
+  software inner TCP `csum_partial` + `skb_checksum` 7.5–9.7% (`esp4` resets `CHECKSUM_NONE`),
+  non-GRO IP/XFRM/TCP ~30%, and CESA/DMA mapping ~9%.
+- TX/restore is serialized at ~1 packet per CESA IRQ (1.15M IRQs for 1 GiB restore;
+  `handle_softirqs` 9.34%) due to lack of ESP GSO/batching, plus out-of-place `pfrag` copy on
+  zero-copy `splice` GET (`!esp->inplace`).
+
+### Plaintext (unencrypted) tunneling protocols (`7.4-rc7 #39`, `uImage.7.4-tunnels`)
+
+Enabled `CONFIG_NET_IPIP=y`, `CONFIG_NET_IPGRE_DEMUX=y`, `CONFIG_NET_IPGRE=y`,
+`CONFIG_NET_FOU=y`, `CONFIG_NET_FOU_IP_TUNNELS=y`, `CONFIG_VXLAN=y`, and `CONFIG_GENEVE=y`
+to benchmark unencrypted kernel tunnels (for workloads like restic that already encrypt and
+authenticate blobs client-side) over MTU 1500 GbE (8 s `iperf3 -P 1` + `perf`):
+
+| Protocol | Encap / MTU | RX (host → board) | TX (board → host) | Min RTT | Main RX bottleneck (`perf`) |
+|---|---|---:|---:|---:|---|
+| Direct GbE (same kernel) | none / 1500 | **869 / 865 Mbit/s** | **907 / 906 Mbit/s** | 0.164 ms | `memcpy` + GRO |
+| **FOU (IPIP over UDP)** | 28 B / 1472 | **680 / 675 Mbit/s** (0 retr) | **390 / 390 Mbit/s** | 0.277 ms | `memcpy` 36.5% (NIC UDP csum + GRO) |
+| **GUE (IPIP over GUE/UDP)** | 32 B / 1468 | **671 / 667 Mbit/s** (0 retr) | **400 / 400 Mbit/s** | 0.272 ms | `memcpy` 35.5% (NIC UDP csum + GRO) |
+| SIT (IPv6-in-IPv4) | 20 B / 1480 | 546 / 541 Mbit/s | 401 / 401 Mbit/s | 0.240 ms | software `csum_partial` (~24%) |
+| IPIP (IPv4-in-IPv4) | 20 B / 1480 | 545 / 542 Mbit/s | 405 / 405 Mbit/s | 0.247 ms | software `csum_partial` **24.5%** |
+| GRE (IPv4-in-GRE) | 24 B / 1476 | 536 / 530 Mbit/s | 407 / 407 Mbit/s | 0.241 ms | software `csum_partial` **23.9%** |
+| VXLAN (L2-over-UDP) | 50 B / 1450 | 331 / 326 Mbit/s (177 retr) | 333 / 333 Mbit/s | 0.295 ms | `do_alignment` traps **50.8%** |
+| GENEVE (L2-over-UDP) | 50 B / 1450 | 324 / 319 Mbit/s (172 retr) | 332 / 332 Mbit/s | 0.310 ms | `do_alignment` traps **48.6%** |
+| IPsec ESP-null + `digest_null` | 20 B / 1480 | 236 / 233 Mbit/s (107 retr) | 124 / 124 Mbit/s | 0.313 ms | no RX GRO / no TX GSO + XFRM |
+
+**`rust-restic-rest` 1.019 GiB (`1043.5 MiB`) O_DIRECT backup & splice restore (`--no-verify-upload`, ext4, `cmp`-verified):**
+
+| Tunnel | Backup | Backup rate | Restore | Restore rate |
+|---|---:|---:|---:|---:|
+| **FOU (IPIP over UDP)** | **17.61 s** | **59.25 MiB/s** | **27.43 s** | **38.04 MiB/s** |
+| **IPIP (IPv4-in-IPv4)** | **20.31 s** | **51.37 MiB/s** | **26.53 s** | **39.34 MiB/s** |
+
+Key findings on ARMv5TE Kirkwood:
+- **FOU/GUE beat raw IPIP/GRE by +25% on RX (680 vs 545 Mbit/s):** `mv643xx_eth` only
+  hardware-verifies TCP/UDP checksums (`LAYER_4_CHECKSUM_OK`), so raw IPIP/GRE spend ~24–27%
+  CPU in software `csum_partial`, whereas wrapping IPIP in UDP hits NIC checksum offload plus
+  full UDP/TCP GRO (`csum_partial` drops to 2.9%), reaching **59.25 MiB/s** restic backup
+  (**89% of bare GbE** and **~3.9× WireGuard**).
+- **VXLAN/GENEVE are halved by ARMv5 alignment traps:** the inner 14-byte Ethernet header
+  makes inner IPv4/TCP headers 2-byte misaligned, spending **48.6–50.8%** of total CPU in
+  `do_alignment` / `do_DataAbort`.
+- **TX across all L3 tunnels caps at ~390–407 Mbit/s** because `mv643xx_eth` lacks
+  encapsulated TSO and falls back to software GSO (`skb_segment` + `csum_partial`).
+
 ### Applied configuration changes
 
 - `buildroot/board/ix2-200/linux.fragment`:
