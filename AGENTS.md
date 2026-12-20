@@ -186,3 +186,11 @@ cmake --build pico-kwboot/build -j
 - Detailed measurements and kernel tuning data are in `BENCHMARKS.md`;
   restic/rest-server build notes are in `docs/rest-server-armv5.md`.
 - `linux/AGENTS.md` is just a symlink to the standard upstream kernel `README`.
+
+## Important note about running the bash/shell tool
+
+Do not hide command output with `tail` or `>/dev/null` unless it makes sense
+The harness will do the truncation itself and also not hiding command output
+makes it possible to post process it later if inital filtering was wrong for
+some reason. Also not hiding command output gives USER ability to view long
+running command progress.
