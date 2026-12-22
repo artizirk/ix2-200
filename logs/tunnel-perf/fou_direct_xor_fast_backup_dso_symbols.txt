@@ -1,0 +1,54 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 797  of event 'cpu-clock'
+# Event count (approx.): 8050504970
+#
+# Overhead  Shared Object      Symbol                                    IPC   [IPC Coverage]
+# ........  .................  ........................................  ....................
+#
+    24.34%  [kernel.kallsyms]  [k] cpuidle_enter_state                   -      -            
+     5.27%  [kernel.kallsyms]  [k] mv_xor_memcpy_batch                   -      -            
+     3.39%  [kernel.kallsyms]  [k] inet_gro_receive                      -      -            
+     2.89%  [kernel.kallsyms]  [k] feroceon_l2_inv_range                 -      -            
+     2.89%  [kernel.kallsyms]  [k] mv643xx_eth_poll                      -      -            
+     2.63%  [kernel.kallsyms]  [k] ata_scsi_queuecmd                     -      -            
+     2.63%  [kernel.kallsyms]  [k] csum_partial                          -      -            
+     2.63%  [xor_dio]          [k] xor_dio_splice_write                  -      -            
+     2.38%  [kernel.kallsyms]  [k] dev_gro_receive                       -      -            
+     1.63%  [kernel.kallsyms]  [k] rxq_refill                            -      -            
+     1.63%  [kernel.kallsyms]  [k] tcp4_gro_receive                      -      -            
+     1.51%  [kernel.kallsyms]  [k] finish_task_switch                    -      -            
+     1.51%  [kernel.kallsyms]  [k] napi_gro_frags                        -      -            
+     1.38%  [kernel.kallsyms]  [k] __splice_segment                      -      -            
+     1.38%  [kernel.kallsyms]  [k] feroceon_l2_clean_range               -      -            
+     1.38%  [kernel.kallsyms]  [k] mv_chan_slot_cleanup                  -      -            
+     1.38%  [kernel.kallsyms]  [k] udp_gro_receive                       -      -            
+     1.25%  [kernel.kallsyms]  [k] arch_sync_dma_for_device              -      -            
+     1.25%  [xor_dio]          [k] xor_dio_actor                         -      -            
+     1.13%  [kernel.kallsyms]  [k] __udp4_lib_lookup                     -      -            
+     1.00%  [kernel.kallsyms]  [k] splice_to_pipe                        -      -            
+     0.88%  [kernel.kallsyms]  [k] __splice_from_pipe                    -      -            
+     0.88%  [kernel.kallsyms]  [k] ip_rcv_core                           -      -            
+     0.88%  [kernel.kallsyms]  [k] skb_gro_receive                       -      -            
+     0.88%  [kernel.kallsyms]  [k] udp4_gro_receive                      -      -            
+     0.75%  [kernel.kallsyms]  [k] feroceon_range_dma_clean_range        -      -            
+     0.75%  [kernel.kallsyms]  [k] memcpy                                -      -            
+     0.75%  [kernel.kallsyms]  [k] tcp_ack                               -      -            
+     0.75%  [kernel.kallsyms]  [k] tcp_gro_receive                       -      -            
+     0.75%  [xor_dio]          [k] release_segs                          -      -            
+     0.63%  [kernel.kallsyms]  [k] __skb_splice_bits                     -      -            
+     0.63%  [kernel.kallsyms]  [k] fou_gro_receive                       -      -            
+     0.50%  [kernel.kallsyms]  [k] __free_frozen_pages                   -      -            
+     0.50%  [kernel.kallsyms]  [k] crc32c                                -      -            
+     0.50%  [kernel.kallsyms]  [k] ip_tunnel_rcv                         -      -            
+     0.50%  [kernel.kallsyms]  [k] memset                                -      -            
+     0.50%  [kernel.kallsyms]  [k] mv_xor_add_io_win                     -      -            
+     0.50%  [kernel.kallsyms]  [k] udp4_lib_lookup2                      -      -            
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

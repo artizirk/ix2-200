@@ -1,0 +1,55 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 793  of event 'cpu-clock'
+# Event count (approx.): 8010100930
+#
+# Overhead  Symbol                                    IPC   [IPC Coverage]
+# ........  ........................................  ....................
+#
+    39.47%  [k] chacha_doarm                          -      -            
+     7.06%  [k] poly1305_blocks_arm                   -      -            
+     6.31%  [k] csum_partial_copy_nocheck             -      -            
+     1.64%  [k] feroceon_l2_clean_range               -      -            
+     1.64%  [k] memset                                -      -            
+     1.39%  [k] ip_finish_output2                     -      -            
+     1.26%  [k] __dev_queue_xmit                      -      -            
+     0.88%  [k] encrypt_packet                        -      -            
+     0.88%  [k] finish_task_switch                    -      -            
+     0.88%  [k] memcpy                                -      -            
+     0.88%  [k] mv643xx_eth_xmit                      -      -            
+     0.76%  [k] __alloc_skb                           -      -            
+     0.76%  [k] __local_bh_enable_ip                  -      -            
+     0.76%  [k] get_page_from_freelist                -      -            
+     0.76%  [k] siphash_3u32                          -      -            
+     0.76%  [k] txq_reclaim                           -      -            
+     0.63%  [k] __remove_mapping                      -      -            
+     0.63%  [k] ata_scsi_queuecmd                     -      -            
+     0.63%  [k] chacha20poly1305_encrypt              -      -            
+     0.63%  [k] dst_cache_per_cpu_get                 -      -            
+     0.63%  [k] free_one_page                         -      -            
+     0.63%  [k] ip_rcv_core                           -      -            
+     0.63%  [k] kmem_cache_free                       -      -            
+     0.63%  [k] send4                                 -      -            
+     0.63%  [k] skb_segment                           -      -            
+     0.63%  [k] tcp_v4_rcv                            -      -            
+     0.63%  [k] wg_socket_send_skb_to_peer            -      -            
+     0.50%  [k] __chacha20poly1305_encrypt            -      -            
+     0.50%  [k] __filemap_add_folio                   -      -            
+     0.50%  [k] __ip_select_ident                     -      -            
+     0.50%  [k] __mod_timer                           -      -            
+     0.50%  [k] __netif_receive_skb_core.constprop.0  -      -            
+     0.50%  [k] __tcp_transmit_skb                    -      -            
+     0.50%  [k] dev_hard_start_xmit                   -      -            
+     0.50%  [k] feroceon_range_dma_clean_range        -      -            
+     0.50%  [k] iptunnel_xmit                         -      -            
+     0.50%  [k] skb_copy_and_csum_bits                -      -            
+     0.50%  [k] tcp_ack                               -      -            
+     0.50%  [k] tcp_gso_segment                       -      -            
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

@@ -1,0 +1,30 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+Warning:
+1 map information files for pre-existing threads were
+not processed, if there are samples for addresses they
+will not be resolved, you may find out which are these
+threads by running with -v and redirecting the output
+to a file.
+The time limit to process proc map is too short?
+Increase it by --proc-map-timeout
+#
+# Total Lost Samples: 0
+#
+# Samples: 808  of event 'cpu-clock'
+# Event count (approx.): 8161616080
+#
+# Overhead  Command        
+# ........  ...............
+#
+    88.86%  rest-prof      
+     7.30%  ksoftirqd/0    
+     0.99%  jbd2/sda1-8    
+     0.99%  kworker/0:1-eve
+     0.74%  kworker/0:1H-kb
+     0.50%  kworker/0:4-dio
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

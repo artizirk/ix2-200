@@ -1,0 +1,52 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 795  of event 'cpu-clock'
+# Event count (approx.): 8030302950
+#
+# Overhead  Shared Object      Symbol                                    IPC   [IPC Coverage]
+# ........  .................  ........................................  ....................
+#
+    38.49%  [kernel.kallsyms]  [k] chacha_doarm                          -      -            
+     9.43%  [kernel.kallsyms]  [k] poly1305_blocks_arm                   -      -            
+     7.04%  [kernel.kallsyms]  [k] csum_partial_copy_nocheck             -      -            
+     1.64%  [kernel.kallsyms]  [k] memset                                -      -            
+     1.51%  [kernel.kallsyms]  [k] feroceon_l2_clean_range               -      -            
+     1.38%  [kernel.kallsyms]  [k] iptunnel_xmit                         -      -            
+     1.38%  [kernel.kallsyms]  [k] memcpy                                -      -            
+     1.01%  [kernel.kallsyms]  [k] mv643xx_eth_xmit                      -      -            
+     1.01%  [kernel.kallsyms]  [k] wg_packet_send_staged_packets         -      -            
+     0.88%  [kernel.kallsyms]  [k] encrypt_packet                        -      -            
+     0.88%  [kernel.kallsyms]  [k] finish_task_switch                    -      -            
+     0.75%  [kernel.kallsyms]  [k] __local_bh_enable_ip                  -      -            
+     0.75%  [kernel.kallsyms]  [k] dev_hard_start_xmit                   -      -            
+     0.75%  [kernel.kallsyms]  [k] ip_finish_output2                     -      -            
+     0.63%  [kernel.kallsyms]  [k] __dev_queue_xmit                      -      -            
+     0.63%  [kernel.kallsyms]  [k] __netif_skb_features                  -      -            
+     0.63%  [kernel.kallsyms]  [k] feroceon_range_dma_clean_range        -      -            
+     0.63%  [kernel.kallsyms]  [k] siphash_3u32                          -      -            
+     0.63%  [kernel.kallsyms]  [k] skb_copy_and_csum_bits                -      -            
+     0.63%  [kernel.kallsyms]  [k] wg_socket_send_skb_to_peer            -      -            
+     0.63%  [kernel.kallsyms]  [k] wg_xmit                               -      -            
+     0.50%  [kernel.kallsyms]  [k] __alloc_skb                           -      -            
+     0.50%  [kernel.kallsyms]  [k] __chacha20poly1305_encrypt            -      -            
+     0.50%  [kernel.kallsyms]  [k] __filemap_add_folio                   -      -            
+     0.50%  [kernel.kallsyms]  [k] __kmalloc_node_track_caller_noprof    -      -            
+     0.50%  [kernel.kallsyms]  [k] __pskb_pull_tail                      -      -            
+     0.50%  [kernel.kallsyms]  [k] chacha20poly1305_encrypt              -      -            
+     0.50%  [kernel.kallsyms]  [k] cpuidle_enter_state                   -      -            
+     0.50%  [kernel.kallsyms]  [k] ip_list_rcv_finish                    -      -            
+     0.50%  [kernel.kallsyms]  [k] ip_rcv_core                           -      -            
+     0.50%  [kernel.kallsyms]  [k] kmem_cache_free                       -      -            
+     0.50%  [kernel.kallsyms]  [k] mv643xx_eth_poll                      -      -            
+     0.50%  [kernel.kallsyms]  [k] poly1305_update                       -      -            
+     0.50%  [kernel.kallsyms]  [k] tcp_ack                               -      -            
+     0.50%  [kernel.kallsyms]  [k] wg_packet_receive                     -      -            
+     0.50%  [kernel.kallsyms]  [k] wg_socket_endpoint_from_skb           -      -            
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

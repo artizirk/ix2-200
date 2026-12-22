@@ -1,0 +1,44 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 798  of event 'cpu-clock'
+# Event count (approx.): 8060605980
+#
+# Overhead  Symbol                                IPC   [IPC Coverage]
+# ........  ....................................  ....................
+#
+    44.49%  [k] cpuidle_enter_state               -      -            
+     3.63%  [k] txq_reclaim                       -      -            
+     3.13%  [k] ata_scsi_queuecmd                 -      -            
+     3.13%  [k] feroceon_l2_clean_range           -      -            
+     2.51%  [k] __remove_mapping                  -      -            
+     2.38%  [k] memcpy                            -      -            
+     2.38%  [k] mv643xx_eth_xmit                  -      -            
+     2.26%  [k] __filemap_add_folio               -      -            
+     1.75%  [k] get_page_from_freelist            -      -            
+     1.50%  [k] ext4_mpage_readpages.constprop.0  -      -            
+     1.13%  [k] tso_build_hdr                     -      -            
+     1.00%  [k] copy_page                         -      -            
+     1.00%  [k] finish_task_switch                -      -            
+     1.00%  [k] free_one_page                     -      -            
+     0.88%  [k] feroceon_range_dma_clean_range    -      -            
+     0.88%  [k] folio_batch_move_lru              -      -            
+     0.75%  [k] find_lock_entries                 -      -            
+     0.75%  [k] mv643xx_eth_poll                  -      -            
+     0.75%  [k] tcp_ack                           -      -            
+     0.63%  [k] handle_softirqs                   -      -            
+     0.63%  [k] skb_tx_csum.constprop.0           -      -            
+     0.50%  [k] __tcp_transmit_skb                -      -            
+     0.50%  [k] __udivsi3                         -      -            
+     0.50%  [k] arch_sync_dma_for_device          -      -            
+     0.50%  [k] dma_map_phys                      -      -            
+     0.50%  [k] process_one_work                  -      -            
+     0.50%  [k] skb_splice_from_iter              -      -            
+     0.50%  [k] xas_load                          -      -            
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

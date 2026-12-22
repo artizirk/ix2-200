@@ -1,0 +1,61 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 797  of event 'cpu-clock'
+# Event count (approx.): 8050504970
+#
+# Overhead  Symbol                                IPC   [IPC Coverage]
+# ........  ....................................  ....................
+#
+    23.34%  [k] memcpy                            -      -            
+     9.66%  [k] get_page_from_freelist            -      -            
+     2.89%  [k] ata_scsi_queuecmd                 -      -            
+     2.26%  [k] mv643xx_eth_poll                  -      -            
+     2.13%  [k] mark_buffer_dirty                 -      -            
+     2.01%  [k] __filemap_add_folio               -      -            
+     2.01%  [k] dev_gro_receive                   -      -            
+     2.01%  [k] feroceon_l2_inv_range             -      -            
+     1.63%  [k] finish_task_switch                -      -            
+     1.63%  [k] inet_gro_receive                  -      -            
+     1.38%  [k] crc32c                            -      -            
+     1.25%  [k] __remove_mapping                  -      -            
+     1.13%  [k] free_one_page                     -      -            
+     1.13%  [k] iter_file_splice_write            -      -            
+     1.00%  [k] __skb_splice_bits                 -      -            
+     1.00%  [k] __wake_up                         -      -            
+     1.00%  [k] ext4_block_write_begin            -      -            
+     1.00%  [k] filemap_get_folios_tag            -      -            
+     1.00%  [k] skb_gro_receive                   -      -            
+     1.00%  [k] tcp_gro_receive                   -      -            
+     0.88%  [k] arch_sync_dma_for_device          -      -            
+     0.88%  [k] generic_perform_write             -      -            
+     0.88%  [k] rxq_refill                        -      -            
+     0.75%  [k] __alloc_frozen_pages_noprof       -      -            
+     0.75%  [k] __folio_end_writeback             -      -            
+     0.75%  [k] __folio_start_writeback           -      -            
+     0.75%  [k] cpuidle_enter_state               -      -            
+     0.75%  [k] ext4_es_lookup_extent             -      -            
+     0.75%  [k] folio_batch_move_lru              -      -            
+     0.75%  [k] shrink_node                       -      -            
+     0.75%  [k] shrink_slab                       -      -            
+     0.75%  [k] splice_to_pipe                    -      -            
+     0.63%  [k] __splice_segment                  -      -            
+     0.63%  [k] copy_folio_from_iter_atomic       -      -            
+     0.63%  [k] ext4_da_map_blocks                -      -            
+     0.63%  [k] ext4_finish_bio                   -      -            
+     0.63%  [k] memset                            -      -            
+     0.63%  [k] node_dirty_ok                     -      -            
+     0.63%  [k] shrink_folio_list.constprop.0     -      -            
+     0.50%  [k] block_commit_write                -      -            
+     0.50%  [k] ext4_bio_write_folio              -      -            
+     0.50%  [k] ext4_da_get_block_prep            -      -            
+     0.50%  [k] filemap_add_folio                 -      -            
+     0.50%  [k] folio_mapping                     -      -            
+     0.50%  [k] napi_gro_frags                    -      -            
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

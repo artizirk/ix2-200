@@ -1,0 +1,6 @@
+PERF_RESULT tag=direct_buffered path=direct mode=buffered trust_pp=0 init=2.93 backup=22.53 backup_rate=46.32 restore=13.87 restore_rate=75.26
+PERF_RESULT tag=direct_direct_xor_fast path=direct mode=direct_xor_fast trust_pp=1 init=2.70 backup=15.44 backup_rate=67.58 restore=12.67 restore_rate=82.35
+PERF_RESULT tag=fou_buffered path=fou mode=buffered trust_pp=0 init=3.17 backup=24.76 backup_rate=42.14 restore=28.59 restore_rate=36.50
+PERF_RESULT tag=fou_direct_xor_fast path=fou mode=direct_xor_fast trust_pp=1 init=3.18 backup=16.67 backup_rate=62.58 restore=28.52 restore_rate=36.59
+PERF_RESULT tag=wg_buffered path=wg mode=buffered trust_pp=0 init=4.07 backup=71.69 backup_rate=14.56 restore=68.78 restore_rate=15.17
+PERF_RESULT tag=wg_direct_xor_safe path=wg mode=direct_xor_safe trust_pp=0 init=3.23 backup=61.85 backup_rate=16.87 restore=68.69 restore_rate=15.19

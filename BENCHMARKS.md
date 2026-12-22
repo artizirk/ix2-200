@@ -1394,6 +1394,103 @@ Key findings on ARMv5TE Kirkwood:
 - **TX across all L3 tunnels caps at ~390–407 Mbit/s** because `mv643xx_eth` lacks
   encapsulated TSO and falls back to software GSO (`skb_segment` + `csum_partial`).
 
+### Full restic backup/restore over FOU and WireGuard with `xor_dio` v2 (`7.4-rc7 #10`)
+
+Measured the complete `rust-restic-rest` workflow (restic 0.20.0 on the host,
+fresh repository and fresh host restic cache per operation, fresh restore target,
+`--no-verify-upload`, 1.019 GiB / 1043.5 MiB dataset = 1 GiB random file +
+5,000 × 4 KiB random files; every restore verified with `diff -r` and the
+5,001-file count) on the current `uImage.7.4-xordio-v2` kernel (`#10`, ext4
+`/dev/sda1`, governor `performance`, rebuilding `xor_dio.ko` for `#10`).
+Tunnels were FOU IPIP over UDP port 5555 at MTU 1472 (`10.100.0.1` ↔
+`10.100.0.2`) and kernel WireGuard at MTU 1420 (`10.200.0.1` ↔
+`10.200.0.2`).
+
+Raw tunnel reference (`iperf3 -P 1 -t 10` and `ping -c 5`):
+
+| Path | Encap / MTU | RX host → board | TX board → host | Ping min/avg RTT |
+|---|---|---:|---:|---:|
+| Direct GbE | none / 1500 | **932.4 Mbit/s** | **941.1 Mbit/s** | 0.106 / 0.123 ms |
+| FOU | IPIP/UDP 28 B / 1472 | **782.3 Mbit/s** | **414.0 Mbit/s** | 0.148 / 0.233 ms |
+| WireGuard | ChaCha20-Poly1305 / 1420 | **158.9 Mbit/s** | **132.4 Mbit/s** | 0.297 / 0.351 ms |
+
+The `#10` RX ring/coalescing changes also raise raw FOU RX from 680 to
+782 Mbit/s vs the earlier `#39` kernel; FOU TX remains software-encap limited
+at ~414 Mbit/s. Restic full-matrix results (medians of 3 timed runs for direct
+and FOU; 1 timed run for WireGuard, confirmed by the profiled run; restore is
+the same io_uring splice GET path regardless of the server's upload mode):
+
+| Path | Upload mode | `trust_pp_pages` | Backup | Backup rate | Restore | Restore rate |
+|---|---|---:|---:|---:|---:|---:|
+| Direct GbE | buffered splice | 0 | 20.89 s | **49.95 MiB/s** | 10.64 s | **98.08 MiB/s** |
+| Direct GbE | `--direct-io` | 0 | 14.37 s | **72.62 MiB/s** | 10.65 s | **97.98 MiB/s** |
+| Direct GbE | `--direct-xor` safe | 0 | 11.67 s | **89.42 MiB/s** | 10.63 s | **98.17 MiB/s** |
+| Direct GbE | `--direct-xor` fast | 1 | 11.53 s | **90.51 MiB/s** | 10.57 s | **98.73 MiB/s** |
+| FOU | buffered splice | 0 | 23.10 s | **45.17 MiB/s** | 27.42 s | **38.06 MiB/s** |
+| FOU | `--direct-io` | 0 | 16.70 s | **62.49 MiB/s** | 27.35 s | **38.15 MiB/s** |
+| FOU | `--direct-xor` safe | 0 | 13.98 s | **74.65 MiB/s** | 27.33 s | **38.18 MiB/s** |
+| FOU | `--direct-xor` fast | 1 | 14.36 s | **72.67 MiB/s** | 27.55 s | **37.88 MiB/s** |
+| **WireGuard** | buffered splice | 0 | 70.97 s | **14.70 MiB/s** | 68.36 s | **15.27 MiB/s** |
+| **WireGuard** | `--direct-io` | 0 | 61.58 s | **16.95 MiB/s** | 67.08 s | **15.56 MiB/s** |
+| **WireGuard** | `--direct-xor` safe | 0 | 60.81 s | **17.16 MiB/s** | 67.88 s | **15.37 MiB/s** |
+
+One early FOU `--direct-io` restore run hit a restic `Load(...) request timeout`
+retry on a single blob and took 303.12 s; the other runs were 27.3–27.4 s, so
+that run is excluded from the median above. All repos/restores were verified
+byte-for-byte; no kernel warnings or eth1 RX errors/drops/overruns appeared.
+
+Observations:
+
+- **`xor_dio` helps every path's backup.** vs buffered splice it raises direct
+  backup **+81%** (49.95 → 90.51 MiB/s), FOU **+65%** (45.17 → 74.65 MiB/s,
+  ~83% of direct), and WireGuard **+17%** (14.70 → 17.16 MiB/s). For FOU this
+  turns the earlier plaintext O_DIRECT result (59.25 MiB/s) into a much faster
+  ~75 MiB/s tunnel backup.
+- **`trust_pp_pages=1` is not worth the risk end-to-end:** direct `--direct-xor`
+  changed only +1.2% (89.42 → 90.51) and FOU `--direct-xor` was −2.7% within
+  run noise. Keep the safe default `trust_pp_pages=0`; WireGuard must use 0
+  because in-place decrypt dirties page_pool pages.
+- **FOU restore is ~39% of direct** (~38 MiB/s / ~300 Mbit/s payload) because
+  TX falls back to software encapsulated GSO/segmentation and checksums.
+- **WireGuard backup/restore are ~19% / ~16% of direct**, matching the raw
+  tunnel ceiling (132–159 Mbit/s, ~15–19 MiB/s). `xor_dio` recovers most of
+  the server-side upload CPU, leaving WireGuard crypto as the limit.
+
+#### Perf profiles (`perf record -e cpu-clock -a -F 99`, 8 s window, 0 lost samples)
+
+Profiles were taken with the unstripped `rest-prof` binary during a separate
+run per path/mode (profiled throughput was slightly lower because `perf`
+start/stop overhead overlaps short transfers; full reports in
+`logs/tunnel-perf/`, summary in `logs/tunnels-perf-summary.txt`):
+
+| Path / operation / mode | CPU busy | Top exclusive symbols (% of all CPU samples) |
+|---|---:|---|
+| Direct backup, buffered | ~99% | `memcpy` 23.3, `get_page_from_freelist` 9.7, `ata_scsi_queuecmd` 2.9, `mv643xx_eth_poll` 2.3, `mark_buffer_dirty` 2.1, `__filemap_add_folio` 2.0, GRO ~6; 5× `iou-wrk` ~71%, `kswapd0` 7.3% |
+| Direct backup, `--direct-xor` fast | ~59% (swapper 41%) | `cpuidle_enter_state` 40.8 (idle), `mv_xor_memcpy_batch` 4.8, `ata_scsi_queuecmd` 3.7, `feroceon_l2_inv_range` 2.6, `inet_gro_receive` 2.4, `dev_gro_receive` 2.3, `mv643xx_eth_poll` 2.1, `tcp_gro_receive` 2.0, `splice_to_pipe` 1.9, `xor_dio_splice_write` 1.8, `mv_chan_slot_cleanup` 1.5 |
+| Direct restore | ~50% (swapper 45–51%) | `cpuidle_enter_state` 44.5 (idle), `txq_reclaim` 3.6, `ata_scsi_queuecmd` 3.1, `feroceon_l2_clean_range` 3.1, `__remove_mapping` 2.5, `memcpy` 2.4, `mv643xx_eth_xmit` 2.4; 5× `iou-wrk` ~32–38% |
+| FOU backup, buffered | ~99% | `memcpy` 20.4, `get_page_from_freelist` 6.8, `ata_scsi_queuecmd` 3.0, `feroceon_l2_inv_range` 1.8, GRO/UDP ~6.5, page-cache writeback ~4; 5× `iou-wrk` ~71%, `kswapd0` 6.2%, kworkers ~12%, `ksoftirqd/0` 3.9% |
+| FOU backup, `--direct-xor` fast | ~75% (swapper 24.6%) | `cpuidle_enter_state` 24.3 (idle), `mv_xor_memcpy_batch` 5.3, `inet_gro_receive` 3.4, `feroceon_l2_inv_range` 2.9, `mv643xx_eth_poll` 2.9, `ata_scsi_queuecmd` 2.6, `csum_partial` 2.6, `xor_dio_splice_write` 2.6, `dev_gro_receive` 2.4, UDP GRO/lookup ~3.3, `xor_dio_actor` 1.3; `rest-prof` 64.5% (kernel time in splice/XOR syscalls) |
+| FOU restore (buf/xor) | ~100% | `memcpy` 18.7–19.1, `csum_partial` 11.4–12.0, `handle_softirqs` 2.8–3.0, `skb_segment` 2.9–3.1, `tcp_gso_segment` 1.6–2.0, `inet_gso_segment` ~1.0, `ata_scsi_queuecmd` 1.9–2.5, `mv643xx_eth_xmit` 2.1–2.4, `feroceon_l2_clean_range` 2.0–2.1, `memset` 0.9–2.1, `skb_copy_bits` 1.3–1.5; 5× `iou-wrk` ~95% |
+| WireGuard backup, buffered | ~100% | `chacha_doarm` 32.1, `memcpy` 15.2, `poly1305_blocks_arm` 9.5, `wg_packet_rx_poll` 1.7, `decrypt_packet` 1.4, `memset` 1.1; 5× `iou-wrk` ~78%, `ksoftirqd/0` 7.1%, kworkers/`kswapd0` ~11% |
+| WireGuard backup, `--direct-xor` safe | ~100% | `chacha_doarm` 36.1, `poly1305_blocks_arm` 11.3, `memcpy` 10.0, `dev_gro_receive` 1.7, `decrypt_packet` 1.5, `memset` 1.5, `wg_packet_rx_poll` 1.2, `mv643xx_eth_poll` 1.1; `rest-prof` 88.9%, `ksoftirqd/0` 7.3% |
+| WireGuard restore (buf/xor) | ~100% | `chacha_doarm` 38.5–39.5, `poly1305_blocks_arm` 7.1–9.4, `csum_partial_copy_nocheck` 6.3–7.0, `memset` 1.6, `feroceon_l2_clean_range` 1.5–1.6, `ip_finish_output2`/`iptunnel_xmit`/`wg_xmit` ~1–1.4; 5× `iou-wrk` ~97–98% |
+
+Interpretation:
+
+- **Direct `--direct-xor` backup has CPU headroom** (~59% busy in the profiled
+  8 s window with 41% swapper idle) and replaces the buffered path's page-cache
+  costs (`iou-wrk` splice workers + `memcpy`/`get_page_from_freelist`/`kswapd`).
+- **FOU XOR backup still has ~25% idle**, but adds UDP GRO/lookup and
+  `csum_partial` (~2.6%) and reaches ~75% busy; its limit is the
+  software-encapsulated RX path plus per-file upload work, not the disk.
+- **FOU restore saturates the core** in software GSO/checksum/copy
+  (`skb_segment`, `tcp_gso_segment`, `csum_partial`, `memcpy`) with no idle
+  time, explaining the ~38 MiB/s ceiling.
+- **WireGuard is CPU-saturated in both directions**: ChaCha20-Poly1305 alone is
+  ~46–48% of all samples (plus `csum_partial_copy_nocheck` ~7% on restore and
+  ~10–15% `memcpy` on RX). `xor_dio` removes the page-cache/splice overhead on
+  backup so the remaining limit is crypto + network stack.
+
 ### Applied configuration changes
 
 - `buildroot/board/ix2-200/linux.fragment`:

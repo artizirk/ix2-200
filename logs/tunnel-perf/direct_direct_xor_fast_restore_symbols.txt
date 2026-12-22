@@ -1,0 +1,53 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 799  of event 'cpu-clock'
+# Event count (approx.): 8070706990
+#
+# Overhead  Symbol                                    IPC   [IPC Coverage]
+# ........  ........................................  ....................
+#
+    34.54%  [k] cpuidle_enter_state                   -      -            
+     4.38%  [k] feroceon_l2_clean_range               -      -            
+     4.01%  [k] ata_scsi_queuecmd                     -      -            
+     3.50%  [k] mv643xx_eth_xmit                      -      -            
+     3.13%  [k] memcpy                                -      -            
+     2.63%  [k] txq_reclaim                           -      -            
+     2.50%  [k] tso_build_hdr                         -      -            
+     2.25%  [k] __remove_mapping                      -      -            
+     2.00%  [k] __filemap_add_folio                   -      -            
+     1.50%  [k] feroceon_range_dma_clean_range        -      -            
+     1.38%  [k] finish_task_switch                    -      -            
+     1.00%  [k] dma_direct_map_phys                   -      -            
+     1.00%  [k] filemap_get_read_batch                -      -            
+     1.00%  [k] find_lock_entries                     -      -            
+     1.00%  [k] folio_batch_move_lru                  -      -            
+     1.00%  [k] free_one_page                         -      -            
+     1.00%  [k] get_page_from_freelist                -      -            
+     1.00%  [k] tcp_ack                               -      -            
+     0.88%  [k] dma_map_page_attrs                    -      -            
+     0.88%  [k] folios_put_refs                       -      -            
+     0.75%  [k] __alloc_frozen_pages_noprof           -      -            
+     0.75%  [k] skb_release_head_state                -      -            
+     0.75%  [k] tcp_write_xmit                        -      -            
+     0.63%  [k] arch_sync_dma_for_device              -      -            
+     0.63%  [k] iov_iter_extract_pages                -      -            
+     0.63%  [k] mv643xx_eth_poll                      -      -            
+     0.63%  [k] page_cache_ra_unbounded               -      -            
+     0.63%  [k] splice_to_socket                      -      -            
+     0.50%  [k] __mod_timer                           -      -            
+     0.50%  [k] __wake_up                             -      -            
+     0.50%  [k] ext4_mpage_readpages.constprop.0      -      -            
+     0.50%  [k] kmem_cache_alloc_node_noprof          -      -            
+     0.50%  [k] memset                                -      -            
+     0.50%  [k] page_cache_pipe_buf_confirm           -      -            
+     0.50%  [k] tcp_ack_update_rtt                    -      -            
+     0.50%  [k] xas_load                              -      -            
+     0.50%  [k] xas_start                             -      -            
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

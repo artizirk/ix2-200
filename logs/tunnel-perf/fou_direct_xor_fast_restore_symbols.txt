@@ -1,0 +1,63 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 795  of event 'cpu-clock'
+# Event count (approx.): 8030302950
+#
+# Overhead  Symbol                                    IPC   [IPC Coverage]
+# ........  ........................................  ....................
+#
+    19.12%  [k] memcpy                                -      -            
+    11.95%  [k] csum_partial                          -      -            
+     3.14%  [k] skb_segment                           -      -            
+     2.77%  [k] handle_softirqs                       -      -            
+     2.14%  [k] feroceon_l2_clean_range               -      -            
+     2.14%  [k] mv643xx_eth_xmit                      -      -            
+     2.01%  [k] tcp_gso_segment                       -      -            
+     1.89%  [k] ata_scsi_queuecmd                     -      -            
+     1.76%  [k] __alloc_skb                           -      -            
+     1.51%  [k] tcp_ack                               -      -            
+     1.26%  [k] __local_bh_enable_ip                  -      -            
+     1.26%  [k] skb_copy_bits                         -      -            
+     1.13%  [k] __kmalloc_node_track_caller_noprof    -      -            
+     1.13%  [k] feroceon_range_dma_clean_range        -      -            
+     1.13%  [k] finish_task_switch                    -      -            
+     1.13%  [k] skb_release_head_state                -      -            
+     1.01%  [k] __remove_mapping                      -      -            
+     1.01%  [k] inet_gso_segment                      -      -            
+     1.01%  [k] ip_send_check                         -      -            
+     1.01%  [k] pskb_expand_head                      -      -            
+     0.88%  [k] memset                                -      -            
+     0.88%  [k] mv643xx_eth_poll                      -      -            
+     0.75%  [k] __pskb_pull_tail                      -      -            
+     0.75%  [k] dma_unmap_phys                        -      -            
+     0.75%  [k] kfree                                 -      -            
+     0.75%  [k] skb_checksum                          -      -            
+     0.63%  [k] __ip_finish_output                    -      -            
+     0.63%  [k] __napi_poll.constprop.0               -      -            
+     0.63%  [k] get_page_from_freelist                -      -            
+     0.63%  [k] inet_gro_receive                      -      -            
+     0.63%  [k] kmem_cache_alloc_node_noprof          -      -            
+     0.63%  [k] kmem_cache_free                       -      -            
+     0.63%  [k] skb_release_data                      -      -            
+     0.63%  [k] txq_reclaim                           -      -            
+     0.50%  [k] __copy_skb_header                     -      -            
+     0.50%  [k] __filemap_add_folio                   -      -            
+     0.50%  [k] __mod_timer                           -      -            
+     0.50%  [k] dev_hard_start_xmit                   -      -            
+     0.50%  [k] dma_direct_map_phys                   -      -            
+     0.50%  [k] folio_batch_move_lru                  -      -            
+     0.50%  [k] free_one_page                         -      -            
+     0.50%  [k] ip_rcv_core                           -      -            
+     0.50%  [k] iptunnel_xmit                         -      -            
+     0.50%  [k] kmalloc_reserve                       -      -            
+     0.50%  [k] mv643xx_eth_collect_events            -      -            
+     0.50%  [k] net_rx_action                         -      -            
+     0.50%  [k] splice_folio_into_pipe                -      -            
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

@@ -1,0 +1,61 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 793  of event 'cpu-clock'
+# Event count (approx.): 8010100930
+#
+# Overhead  Shared Object      Symbol                                     IPC   [IPC Coverage]
+# ........  .................  .........................................  ....................
+#
+    20.43%  [kernel.kallsyms]  [k] memcpy                                 -      -            
+     6.81%  [kernel.kallsyms]  [k] get_page_from_freelist                 -      -            
+     3.03%  [kernel.kallsyms]  [k] ata_scsi_queuecmd                      -      -            
+     1.77%  [kernel.kallsyms]  [k] feroceon_l2_inv_range                  -      -            
+     1.64%  [kernel.kallsyms]  [k] inet_gro_receive                       -      -            
+     1.64%  [kernel.kallsyms]  [k] tcp_gro_receive                        -      -            
+     1.51%  [kernel.kallsyms]  [k] dev_gro_receive                        -      -            
+     1.39%  [kernel.kallsyms]  [k] __filemap_add_folio                    -      -            
+     1.39%  [kernel.kallsyms]  [k] finish_task_switch                     -      -            
+     1.39%  [kernel.kallsyms]  [k] skb_gro_receive                        -      -            
+     1.26%  [kernel.kallsyms]  [k] __remove_mapping                       -      -            
+     1.26%  [kernel.kallsyms]  [k] mark_buffer_dirty                      -      -            
+     1.13%  [kernel.kallsyms]  [k] __folio_start_writeback                -      -            
+     1.13%  [kernel.kallsyms]  [k] __udp4_lib_lookup                      -      -            
+     1.13%  [kernel.kallsyms]  [k] folio_batch_move_lru                   -      -            
+     1.13%  [kernel.kallsyms]  [k] handle_softirqs                        -      -            
+     1.13%  [kernel.kallsyms]  [k] mv643xx_eth_poll                       -      -            
+     1.13%  [kernel.kallsyms]  [k] napi_gro_frags                         -      -            
+     1.13%  [kernel.kallsyms]  [k] udp4_lib_lookup2                       -      -            
+     1.01%  [kernel.kallsyms]  [k] __splice_segment                       -      -            
+     1.01%  [kernel.kallsyms]  [k] csum_partial                           -      -            
+     1.01%  [kernel.kallsyms]  [k] iter_file_splice_write                 -      -            
+     1.01%  [kernel.kallsyms]  [k] memset                                 -      -            
+     1.01%  [kernel.kallsyms]  [k] udp_gro_receive                        -      -            
+     0.88%  [kernel.kallsyms]  [k] __folio_end_writeback                  -      -            
+     0.88%  [kernel.kallsyms]  [k] __skb_splice_bits                      -      -            
+     0.88%  [kernel.kallsyms]  [k] __wake_up                              -      -            
+     0.88%  [kernel.kallsyms]  [k] fou_gro_receive                        -      -            
+     0.88%  [kernel.kallsyms]  [k] kmem_cache_alloc_noprof                -      -            
+     0.88%  [kernel.kallsyms]  [k] shrink_node                            -      -            
+     0.76%  [kernel.kallsyms]  [k] ext4_es_lookup_extent                  -      -            
+     0.76%  [kernel.kallsyms]  [k] splice_to_pipe                         -      -            
+     0.76%  [kernel.kallsyms]  [k] tcp4_gro_receive                       -      -            
+     0.63%  [kernel.kallsyms]  [k] copy_folio_from_iter_atomic            -      -            
+     0.63%  [kernel.kallsyms]  [k] ext4_da_get_block_prep                 -      -            
+     0.63%  [kernel.kallsyms]  [k] ext4_da_map_blocks                     -      -            
+     0.63%  [kernel.kallsyms]  [k] udp4_gro_receive                       -      -            
+     0.50%  [kernel.kallsyms]  [k] __alloc_frozen_pages_noprof            -      -            
+     0.50%  [kernel.kallsyms]  [k] __dev_queue_xmit                       -      -            
+     0.50%  [kernel.kallsyms]  [k] ext4_finish_bio                        -      -            
+     0.50%  [kernel.kallsyms]  [k] ext4_has_free_clusters                 -      -            
+     0.50%  [kernel.kallsyms]  [k] gro_pull_from_frag0                    -      -            
+     0.50%  [kernel.kallsyms]  [k] mpage_map_and_submit_buffers           -      -            
+     0.50%  [kernel.kallsyms]  [k] shrink_folio_list.constprop.0          -      -            
+     0.50%  [kernel.kallsyms]  [k] xas_find_marked                        -      -            
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#
