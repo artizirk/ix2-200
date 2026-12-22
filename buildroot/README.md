@@ -6,8 +6,8 @@ Minimal Buildroot system for the Iomega StorCenter ix2-200
 
 This tree is a `BR2_EXTERNAL` project. It builds:
 
-- Linux 6.18.33 with the upstream `marvell/kirkwood-iomega_ix2_200`
-  device tree, as a plain ARM zImage plus DTB
+- Linux from the local `linux/` repository's `ix2-200` branch with the
+  `marvell/kirkwood-iomega_ix2_200` device tree, as a plain ARM zImage plus DTB
 - A gzip-compressed initramfs root filesystem (`rootfs.cpio.gz`)
 - A combined boot directory in `output/images/ix2-200/`:
   - `image.itb` - FIT image bundling the kernel, DTB, and initramfs with
@@ -43,8 +43,11 @@ make -C buildroot savedefconfig
 ```
 
 The Buildroot defconfig is `buildroot/configs/ix2_200_debug_defconfig`.
-Kernel options are layered on top of the kernel's `mvebu_v5_defconfig`
-using `buildroot/board/ix2-200/linux.fragment`. The kernel is built as a
+It builds Linux from the local `linux/` Git repository's `ix2-200` branch
+(change `BR2_LINUX_KERNEL_CUSTOM_REPO_VERSION` to a commit SHA for a
+reproducible build). Kernel options are layered on top of the kernel's
+`mvebu_v5_defconfig` using `buildroot/board/ix2-200/linux.fragment`.
+The kernel is built as a
 plain `zImage` plus DTB; `post-image.sh` uses the host `mkimage` FIT
 support (`BR2_PACKAGE_HOST_UBOOT_TOOLS_FIT_SUPPORT`) and
 `buildroot/board/ix2-200/image.its` to package the zImage, DTB, and
@@ -206,7 +209,7 @@ mtdinfo -a
 Tested on the ix2-200 with the custom U-Boot from `firmware/ix2-200-u-boot.kwb`:
 
 - TFTP boot via `boot.scr.uimg` -> `image.itb` to a serial root shell
-- Linux 6.18.33 on the Feroceon ARMv5TE core with 256 MB RAM, L2 cache,
+- Linux `ix2-200` branch on the Feroceon ARMv5TE core with 256 MB RAM, L2 cache,
   NAND, SATA (`/dev/sda`), USB storage (`/dev/sdb`), LM63 sensors
 - Serial console autologin on `ttyS0`
 - DHCP on `eth1` and Dropbear SSH login as `root`/`root`
