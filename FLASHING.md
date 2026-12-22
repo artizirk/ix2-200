@@ -4,17 +4,18 @@
 
 ```text
 firmware/ix2-200-u-boot.kwb
-size:   587008 bytes (0x8f500)
-CRC32:  1906d8dc
-SHA256: bff9626d33fc18b92215aa1d58cb0ec75e04b4e72f74aa8ea514bbee57527290
+size:   609024 bytes (0x94b00)
+CRC32:  4e5d9414
+SHA256: e1e073763bead95c18eed6c1660e665b341f73dc01934de34f43a2a2c193b29b
 ```
 
 Built from the `u-boot` branch `ix2-200` (latest board/feature commit
-`c1e72b3888b6`, including `869a1a877f32 net: mvgbe: defer RX descriptor re-arm
-until free_pkt` and the NAND/env/feature configuration `ca4bbe8a3dd5`).
+`1bb2b942528e`, including the `mvgbe` RX descriptor re-arm fix, lwIP
+bootstage progress markers, 3-stage power-LED boot progress, and the
+NAND/env/field-update configuration).
 
-The embedded banner is `U-Boot 2027.01-rc4-00010-gc1e72b3888b6-dirty
-(Dec 20 2026 - 00:09:32 +0200) Iomega StorCenter ix2-200` (dirty due to the
+The embedded banner is `U-Boot 2027.01-rc4-00007-g1bb2b942528e-dirty
+(Dec 23 2026 - 00:19:01 +0200) Iomega StorCenter ix2-200` (dirty due to the
 local `tools/Makefile` `-DOPENSSL_ENGINE_STUBS` host-build workaround).
 
 The image is a NAND kwbimage v0 (`blockid 0x8b`, 512-byte NAND pages,
@@ -30,9 +31,10 @@ Before flashing, keep the full NAND data + OOB backups from `backups/`:
 - `backups/ix2-200-nand-oob.bin`
 
 The current U-Boot environment has two 16 KiB copies at `0x100000` and
-`0x104000` (new layout); U-Boot itself ends at `0x8f500`, so erasing
-`0x0..0x90000` for a U-Boot update preserves both environment copies. The old
-stock environment at `0xa0000` is preserved in `backups/ix2-200-uboot-env.txt`.
+`0x104000` (new layout). The current U-Boot image ends at `0x94b00`, so erase
+`0x0..0xa0000` for a U-Boot update; do not erase past `0x100000`, which would
+hit both environment copies. The old stock environment at `0xa0000` is
+preserved in `backups/ix2-200-uboot-env.txt`.
 
 If the board fails to boot after flashing, it can be recovered over JTAG
 with `ft2232hl-ix2-200-jtag.cfg` (for example `ix2_boot_ram`, or
@@ -64,29 +66,31 @@ This works from either the stock `Marvell>>` prompt or the new
 
 2. Verify the RAM copy:
    ```text
-   crc32 0x02000000 0x8f500
+   crc32 0x02000000 0x94b00
    ```
-   Expected CRC32: `1906d8dc`.
+   Expected CRC32: `4e5d9414`. For rebuilt images substitute the actual size
+   and CRC32; current images are ~`0x94b00` bytes and must be erased/written
+   with a size up to `0xa0000`.
 
 3. Erase the bootloader area up to but not including the environment:
    ```text
-   nand erase 0x0 0x90000
+   nand erase 0x0 0xa0000
    ```
-   Do not erase past `0x90000` on the current layout; that would erase
+   Do not erase past `0x100000` on the current layout; that would erase
    `u-boot-env` at `0x100000`. (When migrating from the old stock layout,
    erase/recreate the environment separately.)
 
 4. Write the image:
    ```text
-   nand write 0x02000000 0x0 0x8f500
+   nand write 0x02000000 0x0 0x94b00
    ```
 
 5. Read the image back and verify it:
    ```text
-   nand read 0x03000000 0x0 0x8f500
-   crc32 0x03000000 0x8f500
+   nand read 0x03000000 0x0 0x94b00
+   crc32 0x03000000 0x94b00
    ```
-   Expected CRC32: `1906d8dc`.
+   Expected CRC32: `4e5d9414`.
 
 6. Reset the board:
    ```text
@@ -96,7 +100,7 @@ This works from either the stock `Marvell>>` prompt or the new
 7. On first boot, check that the banner is the new U-Boot and that NAND
    and the environment appear:
    ```text
-   U-Boot 2027.01-rc4-00006-...
+   U-Boot 2027.01-rc4-00007-g1bb2b942528e-dirty...
    DRAM:  256 MiB
    NAND:  32 MiB
    Loading Environment from NAND... OK
@@ -108,7 +112,7 @@ This works from either the stock `Marvell>>` prompt or the new
 The clean environment used on this board is:
 
 ```text
-bootcmd=if tftpboot ${scriptaddr} boot.scr.uimg; then echo boot.scr.uimg downloaded; run tftp_led_blink; source ${scriptaddr}; else echo TFTP boot.scr.uimg download failed; led status:red:health_led on; bootflow scan -lb; fi
+bootcmd=if tftpboot ${scriptaddr} boot.scr.uimg; then echo boot.scr.uimg downloaded; source ${scriptaddr}; else echo TFTP boot.scr.uimg download failed; bootflow scan -lb; fi
 bootdelay=3
 ethaddr=00:D0:B8:11:C7:D4
 eth1addr=00:D0:B8:11:C7:D4
@@ -118,12 +122,15 @@ ipaddr=192.168.122.111
 serverip=192.168.122.11
 netmask=255.255.255.0
 scriptaddr=0x01b00000
-tftp_led_blink=led status:blue:backup_led on; sleep 0.15; led status:blue:backup_led off; sleep 0.15; led status:blue:backup_led on; sleep 0.15; led status:blue:backup_led off
 ```
 
-The white power LED software-blinks at a 500 ms period by default while
-U-Boot is running. After a fresh erase of both env blocks, run `saveenv`
-until both `0x100000` and `0x104000` copies are populated and valid.
+U-Boot uses the white power LED for boot progress: 500 ms blink while
+booting/idle, 100 ms blink during network/kernel reads, solid when handing off
+to Linux; errors turn on the red health LED. After a fresh erase of both env
+blocks, run `saveenv` until both `0x100000` and `0x104000` copies are populated
+and valid. Each env copy is a single 16 KiB erase block (`CONFIG_ENV_RANGE`
+defaults to `CONFIG_ENV_SIZE`), so bad-block fallback relies on the redundant
+copy rather than a spare block within each region.
 
 If starting from an old stock environment, clean it from the new U-Boot
 prompt while preserving the MAC addresses:
@@ -140,7 +147,7 @@ The old stock environment is preserved in `backups/ix2-200-uboot-env.txt`.
 
 ## Verified hardware functionality
 
-The flashed image was tested on the ix2-200 with:
+The shipped `firmware/ix2-200-u-boot.kwb` image was tested on the ix2-200 with:
 
 - NAND detection, reads, scratch erase/write/read at end of NAND, and
   redundant environment load/save and fallback recovery
@@ -148,4 +155,5 @@ The flashed image was tested on the ix2-200 with:
 - USB host/storage, FAT read/write/delete, raw block read/write
 - Ethernet DHCP/TFTP/ping and HTTP `wget` after the `mvgbe` RX fix
   (`ethernet-controller@76000`; verified 4 MiB download CRC)
-- GPIO, LEDs (boot flash + 500 ms default power-LED blink), and `button` scripting
+- GPIO, LEDs (power-LED boot progress: 500 ms idle, 100 ms network/TFTP,
+  solid on OS handoff, red health LED on error), and `button` scripting

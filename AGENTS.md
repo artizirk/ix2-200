@@ -20,15 +20,18 @@ the real board over UART/JTAG.
 - Before relay power-off, float FT2232HL channel B
   (`ftdi layout_init 0x0000 0x0000`) and kill stale `openocd`; otherwise the
   adapter back-powers the SoC and prevents a clean POR. See `jtag.md`.
-- U-Boot occupies NAND `0x0..0x90000` (image ends `0x8f500`); the environment
-  has two 16 KiB copies at `0x100000` and `0x104000`, followed by `reserved`
-  at `0x108000` and a `ubi` partition at `0x110000`. When updating U-Boot,
-  erase only `0x0..0x90000` to preserve both environment copies. Full
+- U-Boot occupies NAND `0x0..0xa0000` (current image ends around `0x94b00`);
+  the environment has two 16 KiB copies at `0x100000` and `0x104000`, followed
+  by `reserved` at `0x108000` and a `ubi` partition at `0x110000`. When
+  updating U-Boot with current images, erase `0x0..0xa0000` (the old
+  `0x0..0x90000` range truncates images larger than `0x8f500`); this preserves
+  the environment copies and the old stock env block at `0xa0000`. Full
   NAND/OOB/env backups are in `backups/`; treat them as read-only. Flashing
   procedure and image checksums are in `FLASHING.md`.
 - `firmware/ix2-200-u-boot.kwb` is the hardware-verified image (includes the
-  `mvgbe` RX descriptor race fix and redundant-env/UBI-capable layout); its
-  recorded SHA256/CRC32 must not be replaced casually by a fresh build. Stock
+  `mvgbe` RX descriptor race fix, lwIP boot-progress markers, 3-stage power-LED
+  progress, and redundant-env/UBI-capable layout); its recorded SHA256/CRC32
+  must not be replaced casually by a fresh build. Stock
   U-Boot only understands DOS/MBR partition tables; the flashed modern U-Boot
   supports GPT and ext2/ext4/FAT as well.
 
@@ -48,8 +51,7 @@ ipaddr=192.168.122.111
 serverip=192.168.122.11
 netmask=255.255.255.0
 scriptaddr=0x01b00000
-tftp_led_blink=led status:blue:backup_led on; sleep 0.15; led status:blue:backup_led off; sleep 0.15; led status:blue:backup_led on; sleep 0.15; led status:blue:backup_led off
-bootcmd=if tftpboot ${scriptaddr} boot.scr.uimg; then echo boot.scr.uimg downloaded; run tftp_led_blink; source ${scriptaddr}; else echo TFTP boot.scr.uimg download failed; led status:red:health_led on; bootflow scan -lb; fi
+bootcmd=if tftpboot ${scriptaddr} boot.scr.uimg; then echo boot.scr.uimg downloaded; source ${scriptaddr}; else echo TFTP boot.scr.uimg download failed; bootflow scan -lb; fi
 ```
 
 - The host currently serves `/tmp/opencode/bootroot` (the live copy of
@@ -70,9 +72,11 @@ bootcmd=if tftpboot ${scriptaddr} boot.scr.uimg; then echo boot.scr.uimg downloa
   and `0x01A00000`, respectively. Use CRC32 rather than SHA256 in FIT hashes:
   with U-Boot's D-cache off, SHA256 verification added ~40 s per boot, while
   CRC32 adds <1 s over legacy image loading.
-- U-Boot board late init flashes all front-panel LEDs once, then starts the
-  white power LED software-blinking with a 500 ms period (`CONFIG_LED_SW_BLINK`).
-  The saved `bootcmd` leaves that blink untouched until Linux takes over.
+- U-Boot uses the white power LED to show boot progress: software-blink at
+  500 ms while booting/idle, 100 ms during network/kernel reads, and solid when
+  handing off to Linux; errors turn on the red health LED
+  (`CONFIG_SHOW_BOOT_PROGRESS`, `CONFIG_LED_SW_BLINK`). The saved `bootcmd`
+  leaves LED control to U-Boot until Linux takes over.
 - The rootfs is a RAM initramfs built by Buildroot. `buildroot/rootfs-overlay/etc/init.d/S45leds`
   sets `status:white:power_led` to `heartbeat` and `status:blue:backup_led` to
   the `netdev` trigger on `eth1` RX/TX.
