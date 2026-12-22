@@ -7,14 +7,12 @@ Minimal Buildroot system for the Iomega StorCenter ix2-200
 This tree is a `BR2_EXTERNAL` project. It builds:
 
 - Linux 6.18.33 with the upstream `marvell/kirkwood-iomega_ix2_200`
-  device tree; `post-image.sh` appends the DTB to the ARM zImage and
-  wraps it in a U-Boot uImage
-- A gzip-compressed initramfs root filesystem, wrapped as a U-Boot ramdisk
-  image (`rootfs.cpio.uboot`)
+  device tree, as a plain ARM zImage plus DTB
+- A gzip-compressed initramfs root filesystem (`rootfs.cpio.gz`)
 - A combined boot directory in `output/images/ix2-200/`:
-  - `uImage` - kernel + DTB U-Boot image
-  - `uInitrd` - initramfs U-Boot ramdisk image
-  - `boot.scr.uimg` - U-Boot script that DHCP/TFTP boots the two files
+  - `image.itb` - FIT image bundling the kernel, DTB, and initramfs with
+    CRC32 hashes (SHA256 costs ~40 s per boot with U-Boot's D-cache off)
+  - `boot.scr.uimg` - U-Boot script that DHCP/TFTP boots `image.itb`
   - `SHA256SUMS`
 
 The system uses BusyBox init, musl libc, and the serial console on
@@ -46,10 +44,14 @@ make -C buildroot savedefconfig
 
 The Buildroot defconfig is `buildroot/configs/ix2_200_debug_defconfig`.
 Kernel options are layered on top of the kernel's `mvebu_v5_defconfig`
-using `buildroot/board/ix2-200/linux.fragment`. Because Buildroot
-2026.02.3's `APPENDED_UIMAGE` helper does not handle the vendor-prefixed
-`marvell/` DTS path, the kernel is built as a plain `zImage` plus DTB
-and `post-image.sh` appends the DTB and runs `mkimage` itself.
+using `buildroot/board/ix2-200/linux.fragment`. The kernel is built as a
+plain `zImage` plus DTB; `post-image.sh` uses the host `mkimage` FIT
+support (`BR2_PACKAGE_HOST_UBOOT_TOOLS_FIT_SUPPORT`) and
+`buildroot/board/ix2-200/image.its` to package the zImage, DTB, and
+`rootfs.cpio.gz` into `image.itb`. To repackage the same components
+manually (for example with an out-of-tree kernel build), run
+`buildroot/board/ix2-200/make-fit.sh <zImage> <dtb> <rootfs.cpio.gz>
+<output.itb>` with `HOST_DIR` set or `mkimage` with FIT support on `PATH`.
 
 ## Booting
 
@@ -66,8 +68,10 @@ Serve the generated boot directory with TFTP (for example `dnsmasq` on
 ./bootserver.sh enp2s0 buildroot/output/images/ix2-200
 ```
 
-`boot.scr.uimg` loads `uImage` at `0x00800000` and `uInitrd` at
-`0x01A00000` and runs `bootm`. Blinks the blue backup LED after a
+`boot.scr.uimg` downloads `image.itb` to `0x08000000` and runs `bootm`.
+The FIT configuration loads the kernel at `0x00008000`, DTB at
+`0x01800000`, and initramfs at `0x01A00000`; U-Boot verifies the CRC32
+hashes in the FIT before booting. Blinks the blue backup LED after a
 successful download, and turns on the red health LED if the download
 fails.
 
@@ -96,18 +100,17 @@ source ${scriptaddr}
 
 ### USB stick boot
 
-Copy `uImage` and `uInitrd` to a FAT/ext2 USB stick, then:
+Copy `image.itb` to a FAT/ext2 USB stick, then:
 
 ```text
 usb start
-fatload usb 0:1 0x00800000 uImage
-fatload usb 0:1 0x01A00000 uInitrd
+fatload usb 0:1 0x08000000 image.itb
 setenv bootargs console=ttyS0,115200n8
-bootm 0x00800000 0x01A00000
+bootm 0x08000000
 ```
 
 The same works from SATA with `sata start` and `ext2load sata ...`
-once `uImage` and `uInitrd` are on an ext2/ext4 partition.
+once `image.itb` is on an ext2/ext4 partition.
 
 ## Included debug and benchmark tools
 
@@ -202,8 +205,7 @@ mtdinfo -a
 
 Tested on the ix2-200 with the custom U-Boot from `firmware/ix2-200-u-boot.kwb`:
 
-- TFTP boot via `boot.scr.uimg` -> `uImage` + `uInitrd` to a serial root shell
-  in ~16 seconds
+- TFTP boot via `boot.scr.uimg` -> `image.itb` to a serial root shell
 - Linux 6.18.33 on the Feroceon ARMv5TE core with 256 MB RAM, L2 cache,
   NAND, SATA (`/dev/sda`), USB storage (`/dev/sdb`), LM63 sensors
 - Serial console autologin on `ttyS0`

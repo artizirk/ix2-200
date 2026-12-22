@@ -27,9 +27,6 @@ CONFIG_IKCONFIG_PROC=y
 # Compressed initramfs support (rootfs.cpio.gz).
 CONFIG_RD_GZIP=y
 
-# The DTB is appended to zImage by board/ix2-200/post-image.sh.
-CONFIG_ARM_APPENDED_DTB=y
-
 # The ix2-200 has only 256 MB RAM, all of which fits in the lowmem window.
 # Disabling HIGHMEM makes cache-feroceon-l2.c use __phys_to_virt() instead
 # of kmap_atomic_pfn()/kunmap_atomic() for every L2 DMA cache maintenance

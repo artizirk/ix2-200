@@ -1,0 +1,57 @@
+/dts-v1/;
+
+/ {
+	description = "Iomega StorCenter ix2-200 Linux";
+	#address-cells = <1>;
+
+	images {
+		kernel-1 {
+			description = "Linux ix2-200 kernel";
+			data = /incbin/("zImage");
+			type = "kernel";
+			arch = "arm";
+			os = "linux";
+			compression = "none";
+			load = <0x00008000>;
+			entry = <0x00008000>;
+			hash-1 {
+				algo = "crc32";
+			};
+		};
+
+		fdt-1 {
+			description = "Iomega StorCenter ix2-200 device tree";
+			data = /incbin/("kirkwood-iomega_ix2_200.dtb");
+			type = "flat_dt";
+			arch = "arm";
+			compression = "none";
+			load = <0x01800000>;
+			hash-1 {
+				algo = "crc32";
+			};
+		};
+
+		ramdisk-1 {
+			description = "Buildroot initramfs";
+			data = /incbin/("rootfs.cpio.gz");
+			type = "ramdisk";
+			arch = "arm";
+			os = "linux";
+			compression = "none";
+			load = <0x01a00000>;
+			hash-1 {
+				algo = "crc32";
+			};
+		};
+	};
+
+	configurations {
+		default = "config-1";
+		config-1 {
+			description = "ix2-200 Buildroot debug image";
+			kernel = "kernel-1";
+			fdt = "fdt-1";
+			ramdisk = "ramdisk-1";
+		};
+	};
+};

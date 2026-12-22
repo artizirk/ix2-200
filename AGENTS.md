@@ -52,7 +52,8 @@ tftp_led_blink=led status:blue:backup_led on; sleep 0.15; led status:blue:backup
 bootcmd=if tftpboot ${scriptaddr} boot.scr.uimg; then echo boot.scr.uimg downloaded; run tftp_led_blink; source ${scriptaddr}; else echo TFTP boot.scr.uimg download failed; led status:red:health_led on; bootflow scan -lb; fi
 ```
 
-- The host currently serves `buildroot/output/images/ix2-200/` with **TFTP-only**
+- The host currently serves `/tmp/opencode/bootroot` (the live copy of
+  `buildroot/output/images/ix2-200/` boot files) with **TFTP-only**
   `dnsmasq` on `br0` at `192.168.122.11` (no DHCP range); U-Boot uses the static
   `192.168.122.111` address above for TFTP. Once Linux boots, `eth1` runs DHCP
   (`udhcpc`) and gets an address from the LAN DHCP server instead (currently
@@ -60,10 +61,15 @@ bootcmd=if tftpboot ${scriptaddr} boot.scr.uimg; then echo boot.scr.uimg downloa
   WiFi relay at `http://192.168.122.219/`; serial console is `/dev/ttyUSB0` at
   115200 8N1 (`bt`).
 - `boot.scr.uimg` comes from `buildroot/board/ix2-200/boot.cmd`. It sets
-  `loadaddr=0x00800000`, `initrdaddr=0x01A00000`, `bootargs=console=ttyS0,115200n8`,
-  leaves the U-Boot default 500 ms white power LED blink active, TFTPs `uImage` and `uInitrd`, blinks the blue
-  backup LED on success, runs `bootm ${loadaddr} ${initrdaddr}`, and turns on
-  the red health LED on failure.
+  `loadaddr=0x08000000`, `bootargs=console=ttyS0,115200n8`, leaves the U-Boot
+  default 500 ms white power LED blink active, TFTPs the FIT image `image.itb`,
+  blinks the blue backup LED on success, runs `bootm ${loadaddr}`, and turns on
+  the red health LED on failure. The FIT (`buildroot/board/ix2-200/image.its`,
+  built by `post-image.sh`/`make-fit.sh`) contains the zImage, DTB, and gzip
+  initramfs with CRC32 hashes; bootm loads them at `0x00008000`, `0x01800000`,
+  and `0x01A00000`, respectively. Use CRC32 rather than SHA256 in FIT hashes:
+  with U-Boot's D-cache off, SHA256 verification added ~40 s per boot, while
+  CRC32 adds <1 s over legacy image loading.
 - U-Boot board late init flashes all front-panel LEDs once, then starts the
   white power LED software-blinking with a 500 ms period (`CONFIG_LED_SW_BLINK`).
   The saved `bootcmd` leaves that blink untouched until Linux takes over.
@@ -79,15 +85,15 @@ bootcmd=if tftpboot ${scriptaddr} boot.scr.uimg; then echo boot.scr.uimg downloa
   (`869a1a877f32 net: mvgbe: defer RX descriptor re-arm until free_pkt`),
   which fixes large-file HTTP `wget` corruption; TFTP was unaffected because
   its window is stop-and-wait.
-- Current `uImage` in `buildroot/output/images/ix2-200/` is a copy of
-  `uImage.7.4-ubi` built from the `linux/` 7.4-rc7 tree with the updated NAND
-  DTS partitions and `CONFIG_MTD_UBI`/`CONFIG_UBIFS_FS` enabled, not the
+- Current `image.itb` in `buildroot/output/images/ix2-200/` is packaged from
+  the `linux/` 7.4-rc7 kernel zImage/DTB (with updated NAND DTS partitions and
+  `CONFIG_MTD_UBI`/`CONFIG_UBIFS_FS`) plus the Buildroot initramfs, not the
   default Buildroot 6.18.33 kernel. Rebuilding with `make -C buildroot`
-  overwrites `uImage`, `uInitrd`, and `boot.scr.uimg` with the 6.18/post-image
-  outputs; restore/copy the desired 7.4 `uImage` afterwards. Boot files are
-  served live from TFTP, so updating `uImage`, `uInitrd`, or `boot.scr.uimg` in
-  `buildroot/output/images/ix2-200/` takes effect on the next boot without
-  reflashing NAND.
+  overwrites `image.itb` and `boot.scr.uimg` with the 6.18/post-image outputs;
+  repackage/copy the desired 7.4 FIT afterwards. Boot files are served live
+  from TFTP, so updating `image.itb` or `boot.scr.uimg` in
+  `buildroot/output/images/ix2-200/` and the live TFTP directory takes effect
+  on the next boot without reflashing NAND.
 - Linux sees the 5-partition NAND layout. The `ubi` partition (mtd4) has been
   formatted with `ubiformat`, attached as `ubi0`, and contains a single
   full-size dynamic UBIFS volume named `data` (`ubi0:data`). The Buildroot
@@ -108,20 +114,23 @@ bootcmd=if tftpboot ${scriptaddr} boot.scr.uimg; then echo boot.scr.uimg downloa
 - `buildroot/` — `BR2_EXTERNAL` project; currently builds the initramfs rootfs
   and a default vanilla 6.18.33 kernel. Put changes in
   `configs/ix2_200_debug_defconfig`, `board/ix2-200/` (`boot.cmd`,
-  `post-image.sh`, `linux.fragment`, `busybox.fragment`), `patches/`, or
-  `rootfs-overlay/`, not in the cloned `buildroot/upstream/` (Buildroot
-  2026.02.3 is cloned/patched by `buildroot/Makefile`).
+  `image.its`, `post-image.sh`, `make-fit.sh`, `linux.fragment`,
+  `busybox.fragment`), `patches/`, or `rootfs-overlay/`, not in the cloned
+  `buildroot/upstream/` (Buildroot 2026.02.3 is cloned/patched by
+  `buildroot/Makefile`).
 - `linux/` — upstream 7.4-rc7 `ix2-200` branch with experimental VIVT io_uring
   and `mv643xx_eth` page_pool/NAPI patches. **Buildroot does not build this
   tree**; the current board kernel is built out-of-tree from this source into
-  `/tmp/opencode/linux-7.4-build` and wrapped as
-  `buildroot/output/images/ix2-200/uImage.7.4-ubi` (then copied to `uImage`).
-  The 7.4 build `.config` has `CONFIG_LEDS_TRIGGER_NETDEV=y`; the same option
-  is in `buildroot/board/ix2-200/linux.fragment` for future Buildroot builds.
-  Prebuilt 7.4 test kernels remain in `buildroot/output/images/ix2-200/uImage.7.4-*`.
+  `/tmp/opencode/linux-7.4-build` and packaged as
+  `buildroot/output/images/ix2-200/image.itb.7.4-xordio-v2` (then copied to
+  `image.itb`). The 7.4 build `.config` has `CONFIG_LEDS_TRIGGER_NETDEV=y`; the
+  same option is in `buildroot/board/ix2-200/linux.fragment` for future
+  Buildroot builds. Prebuilt legacy 7.4 test kernels remain in
+  `buildroot/output/images/ix2-200/uImage.7.4-*` for reference.
   `/tmp/opencode/linux-7.4-build` is ephemeral if `/tmp` is wiped; rebuild with
   `linux/scripts/config` + `make -C linux O=... ARCH=arm CROSS_COMPILE=... zImage`
-  and `/tmp/opencode/build_uimage.sh` (check its path/contents).
+  and package it with
+  `HOST_DIR=$PWD/buildroot/output/host buildroot/board/ix2-200/make-fit.sh <zImage> <dtb> buildroot/output/images/rootfs.cpio.gz <out.itb>`.
 - `rust-restic-rest/` — ARMv5 restic backend (io_uring zero-copy). Its
   `kernel/0001-io_uring-vivt-uncached-rings.patch` must stay identical to
   `buildroot/patches/0002-linux-io_uring-vivt-uncached-rings.patch`.
@@ -144,16 +153,17 @@ HOST_DIR=$PWD/buildroot/output/host sh buildroot/board/ix2-200/post-image.sh \
     $PWD/buildroot/output/images
 ```
 
-Outputs land in `buildroot/output/images/ix2-200/` (`uImage`, `uInitrd`,
-`boot.scr.uimg`, `SHA256SUMS`). Note `uImage` there may be a manually copied
-7.4-rc7 image (currently `uImage.7.4-ubi`), not the post-image 6.18 output.
-`post-image.sh` manually appends the DTB to `zImage` because Buildroot's
-`APPENDED_UIMAGE` mishandles the `marvell/` DTS path. Keep kernels under
-U-Boot's 8 MiB `bootm` limit (hence `XFS_FS=m`, `BTRFS_FS=m`, and LZMA for
+Outputs land in `buildroot/output/images/ix2-200/` (`image.itb`,
+`boot.scr.uimg`, `SHA256SUMS`). Note `image.itb` there may be a manually copied
+7.4-rc7 FIT (currently `image.itb.7.4-xordio-v2`), not the post-image 6.18
+output. `post-image.sh` uses `board/ix2-200/image.its` and host `mkimage` FIT
+support to bundle `zImage`, the `marvell/` DTB, and `rootfs.cpio.gz` (no
+legacy `uImage`/`uInitrd` wrapping). Keep kernels under U-Boot's 16 MiB
+`CONFIG_SYS_BOOTM_LEN` limit (hence `XFS_FS=m`, `BTRFS_FS=m`, and LZMA for
 recent 7.4 server/LED kernels); `HIGHMEM` is deliberately disabled for network
 throughput. Rebuilding the Buildroot rootfs (`make -C buildroot`) regenerates
-`uInitrd`/`boot.scr.uimg` and overwrites `uImage` with 6.18; reassemble/copy
-the 7.4 `uImage` afterward if the board should keep booting 7.4.
+`image.itb` (6.18) and `boot.scr.uimg`; repackage/copy the 7.4 FIT afterward
+if the board should keep booting 7.4.
 
 ```sh
 # U-Boot (built with arm-none-eabi-gcc; output build/u-boot.kwb)
@@ -176,10 +186,10 @@ cmake --build pico-kwboot/build -j
 - `ft2232_raw.py` requires pyftdi; `pico-kwboot/tools/pico_kwboot.py` requires
   pyserial; `kwboot_debug.py` is dependency-free.
 - Network boot: the current board auto-boots via the NAND U-Boot `bootcmd`
-  from TFTP-only `dnsmasq` on `192.168.122.11` serving
-  `buildroot/output/images/ix2-200/` (U-Boot static `192.168.122.111`; Linux
-  then DHCPs on `eth1`, currently `192.168.122.101`); see
-  `buildroot/README.md` for the saved env. `sudo ./bootserver.sh <netdev> <dir>`
+  from TFTP-only `dnsmasq` on `192.168.122.11` serving `/tmp/opencode/bootroot`
+  (a copy of the live `buildroot/output/images/ix2-200/` boot files; U-Boot
+  static `192.168.122.111`; Linux then DHCPs on `eth1`, currently
+  `192.168.122.101`); see `buildroot/README.md` for the saved env. `sudo ./bootserver.sh <netdev> <dir>`
   is the older DHCP/TFTP helper on `10.0.0.1/24` and does not match the current
   static env without changing the board env. Debian installer flow is in
   `README.md`.

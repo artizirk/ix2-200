@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# Append the DTB to the ARM zImage, wrap it as a U-Boot uImage, and
+# Package the ARM zImage, DTB, and initramfs as a single FIT image and
 # collect the ix2-200 boot files into a single directory so it can be
 # served directly by bootserver.sh (or copied to a USB stick).
 #
@@ -12,7 +12,7 @@ OUT_DIR="$BINARIES_DIR/ix2-200"
 
 ZIMAGE="$BINARIES_DIR/zImage"
 DTB="$BINARIES_DIR/kirkwood-iomega_ix2_200.dtb"
-INITRD="$BINARIES_DIR/rootfs.cpio.uboot"
+INITRD="$BINARIES_DIR/rootfs.cpio.gz"
 
 for file in "$ZIMAGE" "$DTB" "$INITRD"; do
 	if [ ! -f "$file" ]; then
@@ -30,19 +30,14 @@ MKIMAGE="${MKIMAGE:?mkimage not found}"
 
 mkdir -p "$OUT_DIR"
 
-cat "$ZIMAGE" "$DTB" > "$OUT_DIR/zImage.ix2-200"
-"$MKIMAGE" -A arm -O linux -T kernel -C none \
-	-a 0x00008000 -e 0x00008000 -n "Linux ix2-200" \
-	-d "$OUT_DIR/zImage.ix2-200" "$OUT_DIR/uImage"
-rm -f "$OUT_DIR/zImage.ix2-200"
-
-cp -f "$INITRD" "$OUT_DIR/uInitrd"
+MKIMAGE="$MKIMAGE" "$BOARD_DIR/make-fit.sh" \
+	"$ZIMAGE" "$DTB" "$INITRD" "$OUT_DIR/image.itb"
 
 "$MKIMAGE" -A arm -O linux -T script -C none -n "ix2-200 boot script" \
 	-d "$BOARD_DIR/boot.cmd" "$OUT_DIR/boot.scr.uimg"
 
 (
 	cd "$OUT_DIR"
-	sha256sum uImage uInitrd boot.scr.uimg > SHA256SUMS
-	ls -lh uImage uInitrd boot.scr.uimg SHA256SUMS
+	sha256sum image.itb boot.scr.uimg > SHA256SUMS
+	ls -lh image.itb boot.scr.uimg SHA256SUMS
 )
