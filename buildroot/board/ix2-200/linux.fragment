@@ -64,11 +64,15 @@ CONFIG_NET_FOU_IP_TUNNELS=y
 # Kernel WireGuard tunnel.
 CONFIG_WIREGUARD=y
 
-# Unused/slower tunnel and legacy IPsec/CESA paths.
+# Unused/slower tunnel, NFS, and legacy IPsec/CESA paths.
 # CONFIG_NET_IPGRE is not set
 # CONFIG_NET_IPGRE_DEMUX is not set
 # CONFIG_VXLAN is not set
 # CONFIG_GENEVE is not set
+# CONFIG_NFS_FS is not set
+# CONFIG_NFSD is not set
+# CONFIG_CIFS is not set
+# CONFIG_SMB_SERVER is not set
 # CONFIG_XFRM_USER is not set
 # CONFIG_INET_ESP is not set
 # CONFIG_INET_AH is not set
