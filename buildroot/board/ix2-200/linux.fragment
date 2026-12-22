@@ -1,31 +1,48 @@
-# Linux kernel fragment for the Iomega StorCenter ix2-200 debug/benchmark
-# image. Merged on top of the in-tree mvebu_v5_defconfig.
+# Linux kernel fragment for the Iomega StorCenter ix2-200.
+# Merged on top of the in-tree mvebu_v5_defconfig.
 
 # Keep the scheduler tick at a useful rate for latency measurements.
 CONFIG_HZ_250=y
 # CONFIG_HZ_100 is not set
 
-# CPU frequency scaling governors (Kirkwood cpufreq).
+# CPU frequency scaling governors. Default to performance for backup/restore
+# throughput; userspace/powersave remain available for idle or testing.
 CONFIG_CPU_FREQ_GOV_PERFORMANCE=y
 CONFIG_CPU_FREQ_GOV_POWERSAVE=y
 CONFIG_CPU_FREQ_GOV_USERSPACE=y
+CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y
+# CONFIG_CPU_FREQ_DEFAULT_GOV_ONDEMAND is not set
 
-# Profiling, tracing and debugfs support.
+# Profiling support: keep symbols/perf events, but drop tracing and scheduler
+# debug overhead from the production image.
 CONFIG_PERF_EVENTS=y
 CONFIG_KALLSYMS_ALL=y
-CONFIG_SCHED_DEBUG=y
-CONFIG_SCHEDSTATS=y
-CONFIG_FTRACE=y
-CONFIG_FUNCTION_TRACER=y
-CONFIG_FUNCTION_GRAPH_TRACER=y
-CONFIG_DYNAMIC_FTRACE=y
-CONFIG_FTRACE_SYSCALLS=y
-CONFIG_SCHED_TRACER=y
 CONFIG_IKCONFIG=y
 CONFIG_IKCONFIG_PROC=y
+# CONFIG_SCHED_DEBUG is not set
+# CONFIG_SCHEDSTATS is not set
+# CONFIG_FTRACE is not set
 
-# Compressed initramfs support (rootfs.cpio.gz).
+# The Feroceon is a single-core non-preempt ARMv5TE: use voluntary preemption
+# and drop per-syscall/IRQ hardening and stack-init overhead from the hot path.
+CONFIG_PREEMPT_VOLUNTARY=y
+# CONFIG_PREEMPT is not set
+# CONFIG_ARM_PAN is not set
+# CONFIG_STACKPROTECTOR is not set
+CONFIG_INIT_STACK_NONE=y
+
+# Compressed initramfs support (rootfs.cpio.gz) and LZMA kernel image to
+# stay within the U-Boot/FIT boot size limit.
+CONFIG_BLK_DEV_INITRD=y
 CONFIG_RD_GZIP=y
+# CONFIG_RD_BZIP2 is not set
+# CONFIG_RD_LZMA is not set
+# CONFIG_RD_XZ is not set
+# CONFIG_RD_LZO is not set
+# CONFIG_RD_LZ4 is not set
+# CONFIG_RD_ZSTD is not set
+CONFIG_KERNEL_LZMA=y
+# CONFIG_KERNEL_GZIP is not set
 
 # The ix2-200 has only 256 MB RAM, all of which fits in the lowmem window.
 # Disabling HIGHMEM makes cache-feroceon-l2.c use __phys_to_virt() instead
@@ -33,10 +50,34 @@ CONFIG_RD_GZIP=y
 # operation, which profiling showed was a major per-packet CPU cost.
 # CONFIG_HIGHMEM is not set
 
-# Networking features useful with iproute2 and iperf3.
+# Networking features useful with iproute2, iperf3, and rust-restic-rest.
+CONFIG_IO_URING=y
 CONFIG_IPV6=y
 CONFIG_NET_SCHED=y
 CONFIG_NET_SCH_FQ_CODEL=y
+
+# Plaintext UDP encapsulation: FOU/GUE over IPIP for restic over UDP.
+CONFIG_NET_IPIP=y
+CONFIG_NET_FOU=y
+CONFIG_NET_FOU_IP_TUNNELS=y
+
+# Kernel WireGuard tunnel.
+CONFIG_WIREGUARD=y
+
+# Unused/slower tunnel and legacy IPsec/CESA paths.
+# CONFIG_NET_IPGRE is not set
+# CONFIG_NET_IPGRE_DEMUX is not set
+# CONFIG_VXLAN is not set
+# CONFIG_GENEVE is not set
+# CONFIG_XFRM_USER is not set
+# CONFIG_INET_ESP is not set
+# CONFIG_INET_AH is not set
+# CONFIG_CRYPTO_DEV_MARVELL_CESA is not set
+# CONFIG_RPCSEC_GSS_KRB5 is not set
+# CONFIG_CRYPTO_KRB5 is not set
+# CONFIG_CRYPTO_KRB5ENC is not set
+# CONFIG_CRYPTO_AUTHENC is not set
+# CONFIG_CRYPTO_CBC is not set
 
 # Modern USB attached storage.
 CONFIG_USB_UAS=y
@@ -48,32 +89,9 @@ CONFIG_DEBUG_INFO_NONE=y
 # CONFIG_DEBUG_INFO_DWARF4 is not set
 # CONFIG_DEBUG_INFO_DWARF5 is not set
 
-# Crypto / LUKS / WireGuard benchmark support
-CONFIG_MD=y
-CONFIG_BLK_DEV_DM=y
-CONFIG_DM_CRYPT=y
-CONFIG_CRYPTO_XTS=y
-CONFIG_CRYPTO_CBC=y
-CONFIG_CRYPTO_ESSIV=y
-CONFIG_CRYPTO_USER_API=y
-CONFIG_CRYPTO_USER_API_HASH=y
-CONFIG_CRYPTO_USER_API_SKCIPHER=y
-CONFIG_CRYPTO_USER_API_AEAD=y
-CONFIG_CRYPTO_USER_API_RNG=y
-CONFIG_WIREGUARD=y
-
-# TUN device for the wireguard-go userspace benchmark
-CONFIG_TUN=y
-
-# Kernel TLS (kTLS) for ChaCha20-Poly1305 socket benchmark
-CONFIG_TLS=y
-CONFIG_CRYPTO_CHACHA20POLY1305=y
-
-# XFS benchmark support
-CONFIG_XFS_FS=m
-
-# Btrfs benchmark support
-CONFIG_BTRFS_FS=m
+# XFS built in for restic repositories.
+CONFIG_XFS_FS=y
+# CONFIG_BTRFS_FS is not set
 
 # LED triggers: network activity on backup LED, heartbeat on power LED.
 CONFIG_LEDS_TRIGGER_NETDEV=y

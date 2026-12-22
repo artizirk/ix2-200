@@ -2,7 +2,7 @@
 #
 # Configure front-panel LED triggers.
 #   status:white:power_led  - heartbeat
-#   status:blue:backup_led  - RX/TX activity on eth1
+#   status:blue:backup_led  - RX/TX activity on eth0
 #
 
 LEDS=/sys/class/leds
@@ -16,7 +16,7 @@ case "$1" in
 		fi
 		if [ -d "$BACKUP" ]; then
 			echo netdev > "$BACKUP/trigger" 2>/dev/null || true
-			echo eth1 > "$BACKUP/device_name" 2>/dev/null || true
+			echo eth0 > "$BACKUP/device_name" 2>/dev/null || true
 			echo 1 > "$BACKUP/rx" 2>/dev/null || true
 			echo 1 > "$BACKUP/tx" 2>/dev/null || true
 		fi
