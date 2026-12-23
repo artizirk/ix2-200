@@ -1,0 +1,51 @@
+#!/bin/sh
+#
+# Start BusyBox ntpd (NTP client) and persist synchronized time to the RTC.
+#
+
+DAEMON="ntpd"
+NTPD_ARGS="-S /usr/lib/ix2-200/ntpd-rtc-hook"
+
+start() {
+	printf "Starting %s: " "$DAEMON"
+	/usr/sbin/$DAEMON $NTPD_ARGS
+	status=$?
+	if [ "$status" -eq 0 ]; then
+		echo "OK"
+	else
+		echo "FAIL"
+	fi
+	return "$status"
+}
+
+stop() {
+	printf "Stopping %s: " "$DAEMON"
+	# BusyBox ntpd only writes a pidfile when FEATURE_PIDFILE is enabled;
+	# match it by process name instead.
+	killall -q "$DAEMON" 2>/dev/null || true
+	sleep 0.5
+	# Best effort: store the current system time before shutdown.
+	/sbin/hwclock -u -w >/dev/null 2>&1 || true
+	echo "OK"
+}
+
+restart() {
+	stop
+	start
+}
+
+case "$1" in
+	start)
+		start
+		;;
+	stop)
+		stop
+		;;
+	restart|reload)
+		restart
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart|reload}"
+		exit 1
+		;;
+esac

@@ -1,0 +1,14 @@
+#!/bin/sh
+#
+# BusyBox ntpd -S hook: persist NTP-synchronized time to the RTC.
+#
+# ntpd runs this with an action argument (step, stratum, periodic, unsync)
+# and env vars such as stratum/offset/freq_drift_ppm/poll_interval.
+#
+
+case "$1" in
+step|stratum|periodic)
+	/sbin/hwclock -u -w >/dev/null 2>&1 || true
+	;;
+esac
+exit 0

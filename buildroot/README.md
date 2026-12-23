@@ -190,6 +190,11 @@ once `image.itb` is on an ext2/ext4 partition.
 - **Network:** `iperf3`, `ethtool`, `ip`, `tcpdump`, DHCP via `udhcpc`
   on `eth1` (the physical GE1 port, `ethernet-controller@76000`;
   `eth0` is the unused forced fixed-link GE0 controller)
+- **Time:** BusyBox `ntpd` client (client-only, `/etc/ntp.conf` uses
+  `*.pool.ntp.org`) started by `S50ntpd`; the kernel sets system time from
+  `rtc0` at boot (`RTC_HCTOSYS`), and synchronized time is written back to
+  `rtc0` by the kernel (`RTC_SYSTOHC`) and the ntpd `-S` RTC hook (and on
+  `S50ntpd stop`)
 - **Board / hardware debug:** `sensors` (LM63), `i2cdetect`, `i2cdump`,
   `i2cget`, `i2cset`, `gpiodetect`, `gpioinfo`, `gpioset`, `lsusb`,
   `lspci`, `strace`, `lsof`, `dmesg`, `devmem`, debugfs mounted at
