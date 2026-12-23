@@ -1,0 +1,109 @@
+# ix2-200 HDD (WDC WD20EFRX 2 TB 5400 rpm) restic performance optimization results
+# Date: 2026-12-23
+# Kernel: Linux 7.4.0 #1 (armv5tel), governor performance, direct GbE (192.168.122.101)
+# Dataset: 1.019 GiB (1043.5 MiB = 1 GiB random + 5000 x 4 KiB random), --no-verify-upload
+# Restores run after `sync && echo 3 > /proc/sys/vm/drop_caches` on board (cold HDD read).
+# Key runs verified byte-for-byte with `diff -rq` + 5,001-file count.
+
+=== Phase 1A: Pack Size & XFS Mount Options (existing binary, XFS agcount=4 default) ===
+xfs_def buf 5c p16                         | B= 45.99 MiB/s (22.69s, 63p, rIO= 0/   0ms, wIO= 661, fl=137/ 5746ms) | R= 81.70 MiB/s (12.77s)
+xfs_def xor 5c p16                         | B= 38.64 MiB/s (27.01s, 63p, rIO=64/1881ms, wIO=2311, fl=160/15103ms) | R= 81.58 MiB/s (12.79s)
+xfs_def xor 1c p16                         | B= 56.40 MiB/s (18.50s, 63p, rIO=64/  12ms, wIO=2273, fl=141/ 3182ms) | R= 83.15 MiB/s (12.55s)
+xfs_def buf 5c p32                         | B= 51.56 MiB/s (20.24s, 33p, rIO= 0/   0ms, wIO= 593, fl= 89/ 4748ms) | R= 83.06 MiB/s (12.56s)
+xfs_def xor 5c p32                         | B= 46.34 MiB/s (22.52s, 33p, rIO=34/ 984ms, wIO=2199, fl= 79/ 7407ms) | R= 83.18 MiB/s (12.54s)
+xfs_def xor 1c p32                         | B= 59.21 MiB/s (17.63s, 33p, rIO=34/  84ms, wIO=2183, fl= 76/ 1698ms) | R= 83.18 MiB/s (12.54s)
+xfs_def buf 5c p64                         | B= 51.75 MiB/s (20.17s, 18p, rIO= 0/   0ms, wIO= 475, fl= 55/ 3603ms) | R= 78.27 MiB/s (13.33s)
+xfs_def xor 5c p64                         | B= 50.51 MiB/s (20.66s, 18p, rIO=19/ 174ms, wIO=2157, fl= 49/ 4404ms)
+xfs_def xor 1c p64                         | B= 63.12 MiB/s (16.53s, 18p, rIO=19/  84ms, wIO=2156, fl= 48/ 1228ms) | R= 84.85 MiB/s (12.30s)
+xfs_def buf 5c p128                        | B= 54.64 MiB/s (19.10s, 10p, rIO= 0/   0ms, wIO= 463, fl= 51/ 3773ms) | R= 74.05 MiB/s (14.09s)
+xfs_def xor 5c p128                        | B= 54.78 MiB/s (19.05s, 10p, rIO=11/  96ms, wIO=2133, fl= 35/ 2633ms)
+xfs_def xor 1c p128                        | B= 65.17 MiB/s (16.01s, 10p, rIO=11/  67ms, wIO=2138, fl= 35/  908ms) | R= 78.52 MiB/s (13.29s)
+
+# XFS mount options: noatime,inode32,logbufs=8,logbsize=256k,allocsize=64m,largeio
+xfs_mnt buf 5c p16                         | B= 47.00 MiB/s (22.20s, 62p, fl=132/ 4981ms)
+xfs_mnt buf 5c p64                         | B= 55.07 MiB/s (18.95s, 18p, fl= 74/ 3703ms) | R= 82.48 MiB/s (12.65s)
+xfs_mnt xor 5c p64                         | B= 57.48 MiB/s (18.15s, 18p, rIO=19/ 359ms, fl= 42/ 3038ms)
+xfs_mnt xor 1c p64                         | B= 64.37 MiB/s (16.21s, 18p, rIO=19/ 166ms, fl= 50/ 1294ms) | R= 81.18 MiB/s (12.85s)
+
+=== Phase 1B: VM Dirty, Scheduler, Restore Read-Ahead & Connections ===
+xfs_mnt+dirty48/96M buf 5c p16             | B= 39.81 MiB/s (26.21s)  # REGRESSED
+xfs_mnt+dirty48/96M buf 5c p64             | B= 51.18 MiB/s (20.39s)  # REGRESSED
+xfs_mnt+dirty5/40% buf 5c p16              | B= 46.49 MiB/s (22.45s)
+xfs_mnt+dirty5/40% buf 5c p64              | B= 55.86 MiB/s (18.68s)
+xfs_mnt+dirty2/20% buf 5c p64              | B= 51.86 MiB/s (20.12s)
+sched=bfq buf/xor 5c p64                   | B= 54.37 / 52.28 MiB/s
+sched=none buf/xor 5c p64                  | B= 52.67 / 52.79 MiB/s
+sched=mq-deadline buf/xor 5c p64           | B= 55.86 / 53.02 MiB/s
+restore p64 5c ra=256/512/1024/2048/4096/8192KB | R= 73.87 / 78.22 / 74.79 / 82.26 / 83.06 / 80.92 MiB/s
+restore p64 ra=4096KB conns=1/2/3/5/8/10   | R= 71.20 / 73.93 / 72.50 / 70.36 / 71.26 / 70.99 MiB/s
+
+=== Phase 2: Server & xor_dio Optimizations (XFS agcount=4 tuned mount, ra=4096KB) ===
+ctrl old-tail+no-tmp xor 5c p16            | B= 43.01 MiB/s (24.26s, rIO=64/1984ms, fl=122/10431ms)
++buf-tail only       xor 5c p16            | B= 47.30 MiB/s (22.06s, rIO= 0/   0ms, fl=117/ 9548ms) | R= 81.41 MiB/s
++buf-tail +tmp-dir   xor 5c p16            | B= 54.15 MiB/s (19.27s, rIO= 0/   0ms, fl=128/ 8932ms) | R= 85.32 MiB/s
++buf-tail +tmp-dir   xor 5c p64            | B= 70.71 MiB/s (14.76s, rIO= 0/   0ms, fl= 51/ 3294ms) | R= 91.97 MiB/s
+maxw=1               xor 5c p16            | B= 61.00 MiB/s (17.11s, rIO= 0/   0ms, fl=138/ 3224ms) | R= 95.88 MiB/s
+maxw=1 rcv=2M        xor 5c p16/p64        | B=  4.26 / 6.30 MiB/s (SO_RCVBUF breaks TCP autotune - reverted)
+maxw=1               xor 5c p64            | B= 77.37 MiB/s (13.49s, rIO= 0/   0ms, fl= 50/ 1257ms) | R= 83.93 MiB/s
+maxw=1               xor 5c p128           | B= 79.31 MiB/s (13.16s, rIO= 0/   0ms, fl= 30/  784ms) | R= 94.55 MiB/s
+buf +tmp 5c p16 fsync / syncfs / pre+dn / group30 | B= 46.51 / 49.17 / 53.24 / 55.43 MiB/s (R=95.80)
+buf +tmp 5c p64 pre+dn / dn / group30 / barrier   | B= 54.30 / 56.12 / 57.22 / 57.58 MiB/s (R=94.41)
+xor 5c p16 group30 / maxw1+group30         | B= 42.28 / 61.53 MiB/s
+xor 5c p16 barrier / maxw1+barrier         | B= 81.29 / 76.59 MiB/s (R=94.37 / 95.38)
+xor 5c p64 barrier / maxw1+barrier         | B= 55.45 / 84.39 MiB/s
+xor 5c p128 maxw1+barrier                  | B= 83.62 MiB/s (R=94.47)
+xor stg=512  qd=2 maxw1 p64 syncfs/barrier | B= 76.67 / 60.08 MiB/s
+xor stg=1024 qd=1 maxw1 p64 syncfs/barrier | B= 80.08 / 86.30 MiB/s
+xor stg=1024 qd=2 maxw1 p64 syncfs/barrier | B= 78.89 / 60.30 MiB/s
+xor stg=2048 qd=1 maxw1 p64 syncfs/barrier | B= 79.98 / 89.03 MiB/s
+xor stg=2048 qd=2 maxw1 p64 syncfs/barrier | B= 77.34 / 59.75 MiB/s (R=76.79)
+
+=== Phase 3: Filesystem Format Comparison (1.8 TiB /dev/sda1) ===
+# XFS agcount=1 rejected: agsize (488378368 blocks) > max 268435455 blocks (1 TiB)
+# xfs_ag2_nor: mkfs.xfs -f -d agcount=2 -m reflink=0,rmapbt=0 -L DATA
+xfs_ag2_nor buf 5c p16 group30             | B= 56.38 MiB/s (R= 96.99)
+xfs_ag2_nor buf 5c p64 syncfs / barrier    | B= 57.19 / 50.61 MiB/s
+xfs_ag2_nor xor1M 5c p16 maxw1 syncfs      | B= 67.72 MiB/s (R= 86.25)
+xfs_ag2_nor xor1M 5c p64 maxw1 syncfs      | B= 78.59 MiB/s (R= 91.78)
+xfs_ag2_nor xor1M 5c p64 maxw1 barrier     | B= 86.92 MiB/s (R= 86.98)
+xfs_ag2_nor xor2M 5c p64 maxw1 barrier     | B= 87.18 MiB/s
+
+# ext4_def: mkfs.ext4 -F -m 0 -E lazy_itable_init=0,lazy_journal_init=0, mount noatime
+ext4_def buf 5c p16 group30                | B= 37.95 MiB/s (rIO=858/81843ms) | R= 89.86
+ext4_def buf 5c p64 syncfs / barrier       | B= 47.82 / 50.47 MiB/s
+ext4_def xor1M 5c p16 maxw1 syncfs         | B= 42.52 MiB/s (fl=248/6081ms) | R= 93.73
+ext4_def xor1M 5c p64 maxw1 syncfs         | B= 60.72 MiB/s | R= 92.36
+ext4_def xor1M/2M 5c p64 maxw1 barrier     | B= 64.83 / 69.34 MiB/s | R= 94.00
+
+# ext4_iomap: remount noatime,buffered_iomap
+ext4_iomap buf 5c p16 group30              | B= 42.26 MiB/s (rIO=754/69967ms) | R= 89.23
+ext4_iomap buf 5c p64 syncfs / barrier     | B= 54.65 / 56.55 MiB/s
+ext4_iomap xor1M 5c p16 maxw1 syncfs       | B= 42.35 MiB/s | R= 92.09
+ext4_iomap xor1M 5c p64 maxw1 syncfs       | B= 58.20 MiB/s | R= 92.98
+ext4_iomap xor1M/2M 5c p64 maxw1 barrier   | B= 65.85 / 69.18 MiB/s | R= 92.81
+
+# ext4_iomap_wb: tune2fs -o journal_data_writeback, mount noatime,buffered_iomap,data=writeback,commit=60
+ext4_iomap_wb buf 5c p16 group30           | B= 43.63 MiB/s | R= 90.91
+ext4_iomap_wb buf 5c p64 syncfs / barrier  | B= 53.22 / 56.79 MiB/s
+ext4_iomap_wb xor1M 5c p16/p64 maxw1 syncfs| B= 42.86 / 58.87 MiB/s | R= 94.81 / 94.35
+ext4_iomap_wb xor1M/2M 5c p64 maxw1 barrier| B= 65.41 / 62.67 MiB/s | R= 93.14
+
+# ext4_big64k: mkfs.ext4 -F -m 0 -T largefile4 -O bigalloc -C 65536, mount noatime,buffered_iomap
+ext4_big64k buf 5c p16 group30             | B= 50.88 MiB/s (rIO=0) | R= 87.32
+ext4_big64k buf 5c p64 syncfs / barrier    | B= 54.41 / 57.04 MiB/s
+ext4_big64k xor1M 5c p16 maxw1 syncfs      | B= 43.60 MiB/s | R= 94.28
+ext4_big64k xor1M 5c p64 maxw1 syncfs      | B= 59.94 MiB/s | R= 94.35
+ext4_big64k xor1M/2M 5c p64 maxw1 barrier  | B= 64.50 / 70.27 MiB/s | R= 92.85
+
+=== Phase 4: Final 3-Round Medians on Winning XFS Layout ===
+# mkfs.xfs -f -d agcount=2 -l agnum=0 -m reflink=0,rmapbt=0 -L DATA /dev/sda1
+# mount -o noatime,inode32,logbufs=8,logbsize=256k,allocsize=64m,largeio /dev/sda1 /mnt/hdd
+# mq-deadline, read_ahead_kb=4096, default 5 client connections
+MEDIAN buf   5c p16 group30                | B= 57.08 MiB/s (57.46, 57.08, 57.07) | R= 96.29 MiB/s
+MEDIAN buf   5c p64 syncfs                 | B= 56.51 MiB/s (56.32, 56.51, 56.88) | R= 87.63 MiB/s
+MEDIAN xor1M 5c p16 maxw1 syncfs           | B= 66.09 MiB/s (66.09, 63.77, 68.29) | R= 95.34 MiB/s
+MEDIAN xor1M 5c p64 maxw1 syncfs           | B= 80.85 MiB/s (81.61, 80.82, 80.85) | R= 85.83 MiB/s
+MEDIAN xor2M 5c p64 maxw1 syncfs           | B= 83.28 MiB/s (84.37, 83.28, 81.03) | R= 94.09 MiB/s
+MEDIAN xor2M 5c p64 maxw1 barrier          | B= 86.89 MiB/s (86.56, 87.63, 86.89) | R= 88.99 MiB/s
+MEDIAN xor2M 5c p128 maxw1 syncfs          | B= 82.99 MiB/s (82.99, 82.99, 83.85) | R= 93.57 MiB/s
+MEDIAN xor2M 5c p128 maxw1 barrier         | B= 87.59 MiB/s (88.19, 87.23, 87.59) | R= 89.03 MiB/s

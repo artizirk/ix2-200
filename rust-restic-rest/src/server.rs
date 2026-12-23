@@ -1,4 +1,4 @@
-use crate::repo::{self, Config, Kind};
+use crate::repo::{self, Config, Kind, SyncMode};
 use libc::c_int;
 use crate::sha256::{hex_lower, Sha256};
 use crate::uring::Ring;
@@ -171,16 +171,20 @@ struct SplicePipe {
 }
 
 impl SplicePipe {
-    fn new() -> io::Result<Self> {
+    fn new(want_size: usize) -> io::Result<Self> {
         let mut fds = [0i32; 2];
         let ret = unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) };
         if ret != 0 {
             return Err(io::Error::last_os_error());
         }
         unsafe {
-            // Default is 64 KiB; try to enlarge the pipe so each pair of splice
-            // ops moves a larger chunk with fewer io-wq round trips.
-            let r = libc::fcntl(fds[1], libc::F_SETPIPE_SZ, 1024 * 1024);
+            // Default is 64 KiB; enlarge the pipe to fit the requested batch size
+            // (falling back to 1 MiB if the larger request is rejected by pipe-max-size).
+            let target = want_size.max(1024 * 1024) as libc::c_int;
+            let mut r = libc::fcntl(fds[1], libc::F_SETPIPE_SZ, target);
+            if r <= 0 && target > 1024 * 1024 {
+                r = libc::fcntl(fds[1], libc::F_SETPIPE_SZ, 1024 * 1024);
+            }
             let size = if r > 0 { r as usize } else { 64 * 1024 };
             let _ = libc::fcntl(fds[0], libc::F_SETFL, 0);
             Ok(Self { r: fds[0], w: fds[1], size })
@@ -575,7 +579,7 @@ impl Conn {
                 Err(_) => self.send_empty(500, ""),
             },
             "GET" => self.get_file_path(req, &path, cfg),
-            "POST" => self.handle_save_config(req, &path),
+            "POST" => self.handle_save_config(cfg, req, &path),
             "DELETE" => {
                 if cfg.append_only {
                     return self.send_empty(403, "");
@@ -617,7 +621,7 @@ impl Conn {
         }
     }
 
-    fn handle_save_config(&mut self, req: &Request, path: &Path) -> io::Result<()> {
+    fn handle_save_config(&mut self, cfg: &Config, req: &Request, path: &Path) -> io::Result<()> {
         let mut file = match OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -641,6 +645,11 @@ impl Conn {
         }
         let _ = file.sync_all();
         drop(file);
+        if cfg.sync_mode == SyncMode::Barrier {
+            if let Ok(dir) = File::open(&cfg.root) {
+                let _ = unsafe { libc::syncfs(dir.as_raw_fd()) };
+            }
+        }
         self.send_empty(200, "")
     }
 
@@ -685,6 +694,23 @@ impl Conn {
         let large_body = !req.chunked
             && req.content_length.map(|n| n >= 64 * 1024).unwrap_or(false);
         let direct_upload = (cfg.direct_io || cfg.direct_xor) && !verify && large_body;
+
+        let write_permit = if large_body && matches!(kind, Kind::Data) {
+            cfg.write_gate.acquire()
+        } else {
+            None
+        };
+
+        let tmp_dir = if cfg.single_tmp_dir && matches!(kind, Kind::Data) {
+            let td = base.join(".tmp");
+            if db.create(&td).is_err() {
+                return self.send_empty(500, "");
+            }
+            td
+        } else {
+            parent.to_path_buf()
+        };
+
         let pid = std::process::id();
         let mut tmp_path = None;
         let mut file = None;
@@ -694,7 +720,7 @@ impl Conn {
                 .duration_since(UNIX_EPOCH)
                 .map(|d| d.subsec_nanos())
                 .unwrap_or(0);
-            let candidate = parent.join(format!("{}.rust-restic-rest-tmp-{}-{}-{}", id, pid, n, nanosec));
+            let candidate = tmp_dir.join(format!("{}.rust-restic-rest-tmp-{}-{}-{}", id, pid, n, nanosec));
             let mut opts = OpenOptions::new();
             opts.read(true).write(true).create_new(true).mode(0o600);
             if direct_upload {
@@ -726,13 +752,20 @@ impl Conn {
         if direct_upload {
             let len = req.content_length.unwrap();
             let res = if cfg.direct_xor {
-                match self.xor_upload_to_file(len, &file, cfg.direct_prealloc) {
+                match self.xor_upload_to_file(
+                    len,
+                    &file,
+                    cfg.direct_prealloc,
+                    cfg.direct_buffered_tail,
+                    cfg.xor_batch_kb,
+                ) {
                     Ok(Some(n)) => Ok(n),
                     Ok(None) => self.direct_upload_to_file(
                         len,
                         &file,
                         cfg.direct_align,
                         cfg.direct_prealloc,
+                        cfg.direct_buffered_tail,
                     ),
                     Err(e) => Err(e),
                 }
@@ -742,6 +775,7 @@ impl Conn {
                     &file,
                     cfg.direct_align,
                     cfg.direct_prealloc,
+                    cfg.direct_buffered_tail,
                 )
             };
             if let Err(e) = res {
@@ -752,7 +786,7 @@ impl Conn {
             self.body_consumed = true;
         } else if fast_splice {
             let len = req.content_length.unwrap();
-            if let Err(e) = self.splice_upload_to_file(len, &mut file) {
+            if let Err(e) = self.splice_upload_to_file(len, &mut file, cfg.buffered_prealloc) {
                 drop(file);
                 let _ = fs::remove_file(&tmp_path);
                 return self.body_error_response(&e);
@@ -799,41 +833,131 @@ impl Conn {
             return self.send_response(400, None, b"Bad Request\n", "");
         }
 
-        let syncfs_upload = direct_upload && cfg.direct_syncfs;
-        if !syncfs_upload {
-            if let Err(e) = file.sync_all() {
-                let code = e.raw_os_error();
-                if code != Some(libc::EINVAL) && code != Some(libc::ENOTSUP) {
+        #[derive(Clone, Copy)]
+        enum EffectiveSync {
+            Fsync,
+            Syncfs,
+            Group,
+            Skip,
+        }
+
+        let eff_sync = match cfg.sync_mode {
+            SyncMode::Default => {
+                if direct_upload && cfg.direct_syncfs {
+                    EffectiveSync::Syncfs
+                } else {
+                    EffectiveSync::Fsync
+                }
+            }
+            SyncMode::Fsync => EffectiveSync::Fsync,
+            SyncMode::Syncfs => EffectiveSync::Syncfs,
+            SyncMode::Group => EffectiveSync::Group,
+            SyncMode::Barrier => {
+                if matches!(kind, Kind::Data) {
+                    EffectiveSync::Skip
+                } else {
+                    EffectiveSync::Syncfs
+                }
+            }
+        };
+
+        let do_buf_dontneed = !direct_upload && large_body && cfg.buffered_dontneed;
+
+        match eff_sync {
+            EffectiveSync::Fsync => {
+                if let Err(e) = file.sync_all() {
+                    let code = e.raw_os_error();
+                    if code != Some(libc::EINVAL) && code != Some(libc::ENOTSUP) {
+                        drop(file);
+                        let _ = fs::remove_file(&tmp_path);
+                        return self.body_error_response(&e);
+                    }
+                }
+                if do_buf_dontneed {
+                    unsafe {
+                        libc::posix_fadvise(file.as_raw_fd(), 0, 0, libc::POSIX_FADV_DONTNEED);
+                    }
+                }
+                drop(file);
+
+                if fs::rename(&tmp_path, &target).is_err() {
+                    let _ = fs::remove_file(&tmp_path);
+                    return self.send_empty(500, "");
+                }
+
+                if let Ok(dir) = File::open(parent) {
+                    if let Err(e) = dir.sync_all() {
+                        let code = e.raw_os_error();
+                        if code != Some(libc::EINVAL)
+                            && code != Some(libc::ENOTSUP)
+                            && code != Some(libc::ENOENT)
+                        {
+                            return self.send_empty(500, "");
+                        }
+                    }
+                }
+                drop(write_permit);
+            }
+            EffectiveSync::Syncfs => {
+                if fs::rename(&tmp_path, &target).is_err() {
                     drop(file);
                     let _ = fs::remove_file(&tmp_path);
-                    return self.body_error_response(&e);
-                }
-            }
-        }
-        drop(file);
-
-        if fs::rename(&tmp_path, &target).is_err() {
-            let _ = fs::remove_file(&tmp_path);
-            return self.send_empty(500, "");
-        }
-
-        if syncfs_upload {
-            if let Ok(dir) = File::open(&cfg.root) {
-                if unsafe { libc::syncfs(dir.as_raw_fd()) } != 0 {
                     return self.send_empty(500, "");
                 }
-            } else {
-                return self.send_empty(500, "");
-            }
-        } else if let Ok(dir) = File::open(parent) {
-            if let Err(e) = dir.sync_all() {
-                let code = e.raw_os_error();
-                if code != Some(libc::EINVAL)
-                    && code != Some(libc::ENOTSUP)
-                    && code != Some(libc::ENOENT)
-                {
+                if let Ok(dir) = File::open(&cfg.root) {
+                    if unsafe { libc::syncfs(dir.as_raw_fd()) } != 0 {
+                        drop(file);
+                        return self.send_empty(500, "");
+                    }
+                } else {
+                    drop(file);
                     return self.send_empty(500, "");
                 }
+                if do_buf_dontneed {
+                    unsafe {
+                        libc::posix_fadvise(file.as_raw_fd(), 0, 0, libc::POSIX_FADV_DONTNEED);
+                    }
+                }
+                drop(file);
+                drop(write_permit);
+            }
+            EffectiveSync::Group => {
+                if fs::rename(&tmp_path, &target).is_err() {
+                    drop(file);
+                    let _ = fs::remove_file(&tmp_path);
+                    return self.send_empty(500, "");
+                }
+                // Release write serialization before waiting on group-commit tick so the
+                // next connection can start writing immediately and join the next batch.
+                drop(write_permit);
+                if cfg.sync_group.wait_synced(&cfg.root).is_err() {
+                    drop(file);
+                    return self.send_empty(500, "");
+                }
+                if do_buf_dontneed {
+                    unsafe {
+                        libc::posix_fadvise(file.as_raw_fd(), 0, 0, libc::POSIX_FADV_DONTNEED);
+                    }
+                }
+                drop(file);
+            }
+            EffectiveSync::Skip => {
+                if do_buf_dontneed {
+                    unsafe {
+                        libc::sync_file_range(
+                            file.as_raw_fd(),
+                            0,
+                            0,
+                            libc::SYNC_FILE_RANGE_WRITE,
+                        );
+                    }
+                }
+                drop(file);
+                if fs::rename(&tmp_path, &target).is_err() {
+                    let _ = fs::remove_file(&tmp_path);
+                    return self.send_empty(500, "");
+                }
+                drop(write_permit);
             }
         }
 
@@ -865,11 +989,37 @@ impl Conn {
         Ok(hasher.finalize())
     }
 
+    fn read_exact_tail(&mut self, buf: &mut [u8]) -> io::Result<()> {
+        let mut off = 0usize;
+        if !self.rbuf.is_empty() {
+            let take = self.rbuf.len().min(buf.len());
+            buf[..take].copy_from_slice(&self.rbuf[..take]);
+            self.rbuf.drain(..take);
+            off += take;
+        }
+        while off < buf.len() {
+            match self.stream.read(&mut buf[off..]) {
+                Ok(0) => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "unexpected eof in tail",
+                    ));
+                }
+                Ok(n) => off += n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
     fn xor_upload_to_file(
         &mut self,
         total: u64,
         file: &File,
         prealloc: bool,
+        buffered_tail: bool,
+        xor_batch_kb: usize,
     ) -> io::Result<Option<u64>> {
         let xfd = match self.xor_fd {
             Some(fd) => fd,
@@ -882,7 +1032,8 @@ impl Conn {
             },
         };
 
-        if !self.ensure_ring_pipe() {
+        let want_pipe = xor_batch_kb * 1024;
+        if !self.ensure_ring_pipe_size(want_pipe) {
             return Ok(None);
         }
 
@@ -904,7 +1055,12 @@ impl Conn {
 
         if prealloc {
             let padded = round_up(total, 4096);
-            let rc = unsafe { libc::fallocate(file_fd, 0, 0, padded as libc::off_t) };
+            let mode = if buffered_tail {
+                libc::FALLOC_FL_KEEP_SIZE
+            } else {
+                0
+            };
+            let rc = unsafe { libc::fallocate(file_fd, mode, 0, padded as libc::off_t) };
             if rc != 0 {
                 let e = io::Error::last_os_error();
                 if e.raw_os_error() == Some(libc::EOPNOTSUPP) {
@@ -916,11 +1072,18 @@ impl Conn {
             }
         }
 
+        let dio_total = if buffered_tail {
+            total & !4095u64
+        } else {
+            total
+        };
+        let tail_len = (total - dio_total) as usize;
+
         let result: io::Result<u64> = (|| {
             let mut written = 0u64;
 
-            if !self.rbuf.is_empty() {
-                let take = (self.rbuf.len() as u64).min(total) as usize;
+            if !self.rbuf.is_empty() && dio_total > 0 {
+                let take = (self.rbuf.len() as u64).min(dio_total) as usize;
                 if take > 0 {
                     write_fd_all(xfd, &self.rbuf[..take])?;
                     self.rbuf.drain(..take);
@@ -933,15 +1096,10 @@ impl Conn {
                 let p = self.splice_pipe.as_ref().unwrap();
                 (p.r, p.w, p.size)
             };
-            let batch_target = pipe_size.min(512 * 1024);
-            let mut remaining = total - written;
+            let batch_target = pipe_size.min(xor_batch_kb * 1024);
+            let mut remaining = dio_total - written;
 
             while remaining > 0 {
-                // Align transfers to the 512 KiB staging buffer boundary so
-                // full buffers trigger async O_DIRECT flushes cleanly.
-                // First splice blocks until data arrives; any follow-up drain
-                // uses SPLICE_F_NONBLOCK so small TCP segments can never
-                // deadlock waiting on finite pipe buffer slots.
                 let cur_rem = batch_target - ((written % (batch_target as u64)) as usize);
                 let target = remaining.min(cur_rem as u64) as usize;
                 let mut buffered = 0usize;
@@ -1009,8 +1167,19 @@ impl Conn {
             if unsafe { libc::ioctl(xfd, XOR_DIO_FINISH, 0 as c_int) } < 0 {
                 return Err(io::Error::last_os_error());
             }
-            file.set_len(total)?;
             let _ = unsafe { libc::ioctl(xfd, XOR_DIO_RESET, 0 as c_int) };
+
+            if buffered_tail {
+                if tail_len > 0 {
+                    let mut tail = [0u8; 4096];
+                    self.read_exact_tail(&mut tail[..tail_len])?;
+                    clear_o_direct(file_fd)?;
+                    pwrite_all(file_fd, tail.as_ptr(), tail_len, dio_total)?;
+                    written += tail_len as u64;
+                }
+            } else {
+                file.set_len(total)?;
+            }
             Ok(written)
         })();
 
@@ -1035,15 +1204,22 @@ impl Conn {
         file: &File,
         align: usize,
         prealloc: bool,
+        buffered_tail: bool,
     ) -> io::Result<u64> {
         if align == 0 || align < 512 || !align.is_power_of_two() || align > 1024 * 1024 {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "bad direct align"));
         }
         let file_fd = file.as_raw_fd();
+        let tail_align = if buffered_tail { align.max(4096) } else { align };
 
         if prealloc {
-            let padded = round_up(total, align as u64);
-            let rc = unsafe { libc::fallocate(file_fd, 0, 0, padded as libc::off_t) };
+            let padded = round_up(total, tail_align as u64);
+            let mode = if buffered_tail {
+                libc::FALLOC_FL_KEEP_SIZE
+            } else {
+                0
+            };
+            let rc = unsafe { libc::fallocate(file_fd, mode, 0, padded as libc::off_t) };
             if rc != 0 {
                 let e = io::Error::last_os_error();
                 if e.raw_os_error() != Some(libc::EOPNOTSUPP) {
@@ -1110,23 +1286,65 @@ impl Conn {
         }
 
         if filled > 0 {
-            let write_len = round_up(filled as u64, align as u64) as usize;
-            if write_len > chunk {
-                return Err(io::Error::new(io::ErrorKind::InvalidInput, "bad tail"));
+            if buffered_tail {
+                let aligned_part = filled & !(tail_align - 1);
+                let tail_part = filled - aligned_part;
+                if aligned_part > 0 {
+                    pwrite_all(file_fd, buf_ptr, aligned_part, offset)?;
+                    offset += aligned_part as u64;
+                }
+                if tail_part > 0 {
+                    clear_o_direct(file_fd)?;
+                    pwrite_all(
+                        file_fd,
+                        unsafe { buf_ptr.add(aligned_part) },
+                        tail_part,
+                        offset,
+                    )?;
+                    offset += tail_part as u64;
+                }
+            } else {
+                let write_len = round_up(filled as u64, align as u64) as usize;
+                if write_len > chunk {
+                    return Err(io::Error::new(io::ErrorKind::InvalidInput, "bad tail"));
+                }
+                unsafe {
+                    ptr::write_bytes(buf_ptr.add(filled), 0, write_len - filled);
+                }
+                pwrite_all(file_fd, buf_ptr, write_len, offset)?;
+                offset += write_len as u64;
+                file.set_len(total)?;
             }
-            unsafe {
-                ptr::write_bytes(buf_ptr.add(filled), 0, write_len - filled);
-            }
-            pwrite_all(file_fd, buf_ptr, write_len, offset)?;
-            offset += write_len as u64;
+        } else if !buffered_tail {
+            file.set_len(total)?;
         }
 
-        file.set_len(total)?;
         let _ = offset;
         Ok(total)
     }
 
-    fn splice_upload_to_file(&mut self, total: u64, file: &mut File) -> io::Result<u64> {
+    fn splice_upload_to_file(
+        &mut self,
+        total: u64,
+        file: &mut File,
+        prealloc: bool,
+    ) -> io::Result<u64> {
+        if prealloc {
+            let rc = unsafe {
+                libc::fallocate(
+                    file.as_raw_fd(),
+                    libc::FALLOC_FL_KEEP_SIZE,
+                    0,
+                    total as libc::off_t,
+                )
+            };
+            if rc != 0 {
+                let e = io::Error::last_os_error();
+                if e.raw_os_error() != Some(libc::EOPNOTSUPP) {
+                    return Err(e);
+                }
+            }
+        }
         let mut written: u64 = 0;
 
         // First consume any body bytes that were already buffered together
@@ -1203,6 +1421,10 @@ impl Conn {
     }
 
     fn ensure_ring_pipe(&mut self) -> bool {
+        self.ensure_ring_pipe_size(1024 * 1024)
+    }
+
+    fn ensure_ring_pipe_size(&mut self, want_size: usize) -> bool {
         if self.ring.is_none() && !self.ring_broken {
             match Ring::new(32) {
                 Ok(r) => self.ring = Some(r),
@@ -1215,10 +1437,12 @@ impl Conn {
         if self.ring.is_none() {
             return false;
         }
-        if self.splice_pipe.is_none() {
-            match SplicePipe::new() {
-                Ok(p) => self.splice_pipe = Some(p),
-                Err(_) => return false,
+        if self.splice_pipe.as_ref().map(|p| p.size < want_size).unwrap_or(true) {
+            if self.splice_pipe.is_none() || want_size > 1024 * 1024 {
+                match SplicePipe::new(want_size) {
+                    Ok(p) => self.splice_pipe = Some(p),
+                    Err(_) => return self.splice_pipe.is_some(),
+                }
             }
         }
         true
@@ -1455,6 +1679,19 @@ impl Drop for Conn {
             }
         }
     }
+}
+
+fn clear_o_direct(fd: c_int) -> io::Result<()> {
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if flags < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if (flags & libc::O_DIRECT) != 0 {
+        if unsafe { libc::fcntl(fd, libc::F_SETFL, flags & !libc::O_DIRECT) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
 }
 
 fn round_up(v: u64, align: u64) -> u64 {

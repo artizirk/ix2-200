@@ -1639,6 +1639,79 @@ Measured optimizations (direct GbE, HDD, `--direct-xor --direct-prealoc`):
   upper bound would require deferring data-blob syncs until an index/snapshot
   barrier (a protocol semantics change), not recommended as a default.
 
+#### Full HDD optimization sweep: client, server, `xor_dio`, and XFS vs ext4 (`logs/hdd-tuning-results.txt`)
+
+Systematically tested all HDD bottlenecks on the same WD Red 2 TB 5400 rpm
+drive (`7.4.0 #1`, direct GbE, 1.019 GiB dataset, `--no-verify-upload`, cold
+restores after `echo 3 > /proc/sys/vm/drop_caches`, key runs verified
+byte-for-byte with `diff -rq` + 5,001-file count):
+
+1. **Client `--pack-size` (no server changes, default XFS `agcount=4`):**
+   Raising restic `--pack-size` from `16` → `32` → `64` → `128` MiB cut pack
+   count `63 → 33 → 18 → 10` and lifted 5-conn `--direct-xor` from
+   **38.64 → 46.34 → 50.51 → 54.78 MiB/s**, 1-conn `--direct-xor` from
+   **56.40 → 59.21 → 63.12 → 65.17 MiB/s**, and 5-conn buffered splice from
+   **45.99 → 51.56 → 51.75 → 54.64 MiB/s**.
+2. **XFS mount & block-layer tuning (no reformat):**
+   - Mounting XFS with `noatime,inode32,logbufs=8,logbsize=256k,allocsize=64m,largeio`
+     lifted 5-conn `p64` `--direct-xor` from **50.51 → 57.48 MiB/s** and
+     buffered `p64` from **51.75 → 55.07 MiB/s**.
+   - `mq-deadline` beat `bfq` and `none` (`55.86` vs `54.37`/`52.67` buffered `p64`).
+   - Raising `vm.dirty_background_bytes=48M / dirty_bytes=96M` **regressed**
+     buffered `p16` (`47.00 → 39.81 MiB/s`) due to synchronous `fsync` stalls;
+     `dirty_background_ratio=5 / dirty_ratio=40` was neutral/slightly better
+     (`55.86` vs `55.07`).
+   - Restore `read_ahead_kb` sweep (`256`..`8192` KiB) peaked at **`4096` KiB**
+     (**83.06 MiB/s** vs `73.87` at 256 KiB and `80.92` at 8192 KiB); increasing
+     `rest.connections` to 8–10 gave no gain over 5.
+3. **Server (`rust-restic-rest`) and `xor_dio` optimizations (ablation on tuned XFS `agcount=4`, 5 client conns):**
+   - **Buffered tail + `FALLOC_FL_KEEP_SIZE` (`--direct-buffered-tail`, now default ON):**
+     Eliminated all 64 hidden 4 KiB HDD reads (`rIO=64/1984ms → 0/0ms`) caused by
+     `ftruncate()` (`iomap_truncate_page()`) shrinking padded O_DIRECT tails;
+     `p16` 5-conn `--direct-xor` rose **43.01 → 47.30 MiB/s**.
+   - **Single-AG `repo/.tmp/` staging (`--tmp-dir`, now default ON):**
+     Creating `Kind::Data` temp files in `repo/.tmp/` instead of `data/00..ff/`
+     keeps pack extents contiguous in AG 0 (outermost tracks) instead of seeking
+     across all AGs; `p16` rose **47.30 → 54.15 MiB/s**, `p64` jumped to
+     **70.71 MiB/s**, and cold HDD restores rose from **~81 → 92–95.9 MiB/s**.
+   - **Server-side write serialization (`--max-concurrent-writes 1`):**
+     Serializes large `Data` writes while keeping 5 client connections open for
+     pipelining and full-speed 5-conn restores: `p16` `syncfs` rose to
+     **61.00 MiB/s** (restore **95.88 MiB/s**), `p64` to **77.37 MiB/s**, and
+     `p128` to **79.31 MiB/s**. Explicitly forcing `SO_RCVBUF=2M` broke Linux
+     TCP autotuning (4–6 MiB/s) and was removed.
+   - **Sync modes (`--sync-mode group` and `--sync-mode barrier`):**
+     Fixed-tick group-commit `syncfs` (`--sync-mode group --group-sync-ms 30 --group-sync-batch 5`)
+     lifted buffered `p16` from **46.51 → 55.43 MiB/s** (`+19%`, restore
+     **95.80 MiB/s**) and `p64` to **57.22 MiB/s**. Opt-in `--sync-mode barrier`
+     (defers `syncfs` to `index/`/`snapshots/`/`keys/`/`config`) lifted `p64`
+     `maxw=1` `--direct-xor` to **84.39 → 89.03 MiB/s**.
+   - **`xor_dio` 2 MiB staging (`XD_MAX_STAGING_PAGES=512`, matching `--xor-batch-kb`):**
+     `staging_kb=1024`/`2048` (`max_inflight=1`) lifted `p64` `maxw=1` `syncfs`
+     from **77.37 → 80.08 MiB/s** and `barrier` from **84.39 → 89.03 MiB/s**.
+     `max_inflight=2` regressed barrier writes to ~60 MiB/s (keep default `1`).
+4. **Filesystem format comparison on `/dev/sda1` (1.8 TiB HDD, 5 client conns):**
+
+| Filesystem & format/mount | `buf p16 group30` | `buf p64 syncfs` | `xor1M p16 maxw1 syncfs` | `xor1M p64 maxw1 syncfs` | `xor2M p64 maxw1 barrier` | Restore (cold) |
+|---|---:|---:|---:|---:|---:|---:|
+| **XFS `agcount=2, log agnum=0, reflink=0, rmapbt=0`** (3-run medians) | **57.08 MiB/s** | **56.51 MiB/s** | **66.09 MiB/s** | **80.85 MiB/s** (xor2M: **83.28**) | **86.89 MiB/s** (p128: **87.59**) | **93.6–96.3 MiB/s** |
+| XFS `agcount=2, reflink=0, rmapbt=0` (default log AG) | 56.38 MiB/s | 57.19 MiB/s | 67.72 MiB/s | 78.59 MiB/s | 87.18 MiB/s | 86.3–97.0 MiB/s |
+| ext4 default (`-m 0`, `noatime`) | 37.95 MiB/s | 47.82 MiB/s | 42.52 MiB/s | 60.72 MiB/s | 69.34 MiB/s | 89.9–94.0 MiB/s |
+| ext4 `noatime,buffered_iomap` | 42.26 MiB/s | 54.65 MiB/s | 42.35 MiB/s | 58.20 MiB/s | 69.18 MiB/s | 89.2–93.0 MiB/s |
+| ext4 `buffered_iomap,data=writeback,commit=60` | 43.63 MiB/s | 53.22 MiB/s | 42.86 MiB/s | 58.87 MiB/s | 62.67 MiB/s | 90.9–94.8 MiB/s |
+| ext4 `bigalloc -C 65536 -T largefile4` + `buffered_iomap` | 50.88 MiB/s | 54.41 MiB/s | 43.60 MiB/s | 59.94 MiB/s | 70.27 MiB/s | 87.3–94.4 MiB/s |
+
+- `mkfs.xfs -d agcount=1` is rejected on 1.8 TiB (max XFS AG size is 1 TiB), so
+  `agcount=2` is the minimum. Adding `-l agnum=0` places the internal journal
+  in AG 0 alongside the `.tmp/`-allocated data extents, raising full-durability
+  `xor2M p64 maxw1 syncfs` to a **83.28 MiB/s** median (vs 33.63 MiB/s
+  baseline, **2.48× faster**, with **94.09 MiB/s** cold restore).
+- `ext4` suffered 627–858 metadata bitmap reads on buffered `p16` (fixed by
+  `bigalloc -C 65536 -T largefile4`, raising `buf p16` from 37.95 → 50.88 MiB/s),
+  and still did ~2× as many flushes and +800–1000 extra writes vs XFS on
+  `O_DIRECT`/`xor_dio`. `/dev/sda1` was left cleanly formatted with the winning
+  `mkfs.xfs -f -d agcount=2 -l agnum=0 -m reflink=0,rmapbt=0 -L DATA` layout.
+
 #### Perf profiles (cleaned kernel + HDD, 8 s window, 0 lost samples)
 
 Profiles taken with `perf record -e cpu-clock -a -F 99 -- sleep 8` starting

@@ -94,6 +94,17 @@ Options:
 | `--no-direct-prealoc` | disable `fallocate()` before O_DIRECT upload |
 | `--direct-syncfs` | replace `fsync(file)`+`fsync(dir)` with one `syncfs(repo)` after rename for O_DIRECT uploads (default: on; halves XFS/HDD log-flush barriers) |
 | `--no-direct-syncfs` | use separate `fsync(file)`+`fsync(dir)` for O_DIRECT uploads |
+| `--direct-buffered-tail` | preallocate with `FALLOC_FL_KEEP_SIZE` and write unaligned `<4 KiB` tails buffered to avoid `ftruncate()` read-modify-write (default: on) |
+| `--no-direct-buffered-tail` | zero-pad final O_DIRECT block and call `ftruncate()` |
+| `--tmp-dir` | stage `data/` temp files in `repo/.tmp/` for single-AG XFS outer-track locality (default: on) |
+| `--no-tmp-dir` | stage temp files inside target `data/xx/` subdirectory |
+| `--buffered-prealloc` | `fallocate(FALLOC_FL_KEEP_SIZE)` before buffered splice uploads |
+| `--buffered-dontneed` | `POSIX_FADV_DONTNEED` after buffered upload sync to limit page-cache churn |
+| `--sync-mode MODE` | sync policy for all uploads: `default`, `fsync`, `syncfs`, `group`, or `barrier` (defers `syncfs` to `index/`/`snapshots/`/`keys/`/`config`) |
+| `--group-sync-ms N` | tick window in ms for `--sync-mode group` (default: 25) |
+| `--group-sync-batch N` | batch size target for `--sync-mode group` (default: 5) |
+| `--max-concurrent-writes N` | serialize large `data/` uploads to `N` concurrent disk writers (`0`=unlimited; use `1` on spinning HDDs to avoid seeks while keeping 5-conn restores) |
+| `--xor-batch-kb N` | `xor_dio` splice batch size in KiB (default: 512; match `xor_dio.ko` `staging_kb`, e.g. 1024 or 2048) |
 | `-h`, `--help`, `-V`, `--version` | usage/version |
 
 The server implements the restic REST protocol used by restic 0.20:

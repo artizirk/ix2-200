@@ -44,18 +44,22 @@
 #define XOR_DIO_RESET _IO(XOR_DIO_IOC_MAGIC, 3)
 
 #define XD_ALIGN PAGE_SIZE
-#define XD_NUM_BUFS 2
+#define XD_MAX_BUFS 3
 #define XD_MAX_SEGS 1024
 #define XD_MAX_CHUNKS 1024
 #define XD_MAX_TINIES 1024
-#define XD_MAX_STAGING_PAGES 256
+#define XD_MAX_STAGING_PAGES 512
 #define XD_MIN_STAGING_PAGES 16
 #define XD_XOR_TIMEOUT_MS 3000
 #define XD_EBUSY_RETRIES 40
 
 static unsigned int staging_kb = 512;
 module_param(staging_kb, uint, 0444);
-MODULE_PARM_DESC(staging_kb, "per-buffer CMA staging size in KiB (2 buffers per open, default 512)");
+MODULE_PARM_DESC(staging_kb, "per-buffer CMA staging size in KiB (default 512, max 2048)");
+
+static unsigned int max_inflight = 1;
+module_param(max_inflight, uint, 0444);
+MODULE_PARM_DESC(max_inflight, "max concurrent async O_DIRECT write_iters per context (1 or 2, default 1)");
 
 static bool trust_pp_pages;
 module_param(trust_pp_pages, bool, 0444);
@@ -96,6 +100,7 @@ struct xd_buf {
 	struct completion io_done;
 	long io_res;
 	u32 io_expected;
+	u64 submit_seq;
 	bool io_inflight;
 };
 
@@ -105,8 +110,11 @@ struct xor_dio_ctx {
 	loff_t file_pos;
 	u64 stream_len;
 
-	struct xd_buf bufs[XD_NUM_BUFS];
+	struct xd_buf bufs[XD_MAX_BUFS];
+	u32 num_bufs;
+	u32 max_inflight;
 	u32 cur_buf;
+	u64 next_submit_seq;
 	u32 staging_pages_nr;
 	u32 staging_size;
 
@@ -166,9 +174,10 @@ static int wait_buf_io(struct xor_dio_ctx *ctx, struct xd_buf *buf)
 
 static int wait_all_io(struct xor_dio_ctx *ctx)
 {
-	int i, err = 0;
+	u32 i;
+	int err = 0;
 
-	for (i = 0; i < XD_NUM_BUFS; i++) {
+	for (i = 0; i < ctx->num_bufs; i++) {
 		int r = wait_buf_io(ctx, &ctx->bufs[i]);
 
 		if (r && !err)
@@ -177,9 +186,35 @@ static int wait_all_io(struct xor_dio_ctx *ctx)
 	return err;
 }
 
-/* Submit buf[idx] asynchronously via O_DIRECT write_iter. Waits for any
- * earlier in-flight write on the other buffer first so writes to ctx->target
- * remain strictly ordered while overlapping SATA DMA with XOR + TCP splice.
+static int wait_inflight_limit(struct xor_dio_ctx *ctx)
+{
+	while (1) {
+		u32 i, cnt = 0;
+		struct xd_buf *oldest = NULL;
+
+		for (i = 0; i < ctx->num_bufs; i++) {
+			struct xd_buf *b = &ctx->bufs[i];
+
+			if (b->io_inflight) {
+				cnt++;
+				if (!oldest || b->submit_seq < oldest->submit_seq)
+					oldest = b;
+			}
+		}
+		if (cnt < ctx->max_inflight || !oldest)
+			return 0;
+		{
+			int err = wait_buf_io(ctx, oldest);
+
+			if (err)
+				return err;
+		}
+	}
+}
+
+/* Submit buf asynchronously via O_DIRECT write_iter. Keeps up to
+ * ctx->max_inflight disjoint-offset write_iters in flight on ctx->target
+ * so SATA NCQ stays fed while overlapping DMA with XOR + TCP splice.
  */
 static int submit_flush(struct xor_dio_ctx *ctx, struct xd_buf *buf,
 			u32 write_len, bool sync_wait)
@@ -196,8 +231,7 @@ static int submit_flush(struct xor_dio_ctx *ctx, struct xd_buf *buf,
 	if (write_len > ctx->staging_size || (write_len & (XD_ALIGN - 1)))
 		return -EINVAL;
 
-	/* Keep at most one async write_iter in flight on ctx->target. */
-	err = wait_all_io(ctx);
+	err = wait_inflight_limit(ctx);
 	if (err)
 		return err;
 
@@ -210,6 +244,7 @@ static int submit_flush(struct xor_dio_ctx *ctx, struct xd_buf *buf,
 	buf->iocb.ki_complete = xor_dio_io_complete;
 	buf->io_expected = write_len;
 	buf->io_res = 0;
+	buf->submit_seq = ++ctx->next_submit_seq;
 	reinit_completion(&buf->io_done);
 	buf->io_inflight = true;
 
@@ -457,7 +492,7 @@ static int process_batch(struct xor_dio_ctx *ctx, u32 bytes)
 		buf->filled = 0;
 		if (ret)
 			return ret;
-		ctx->cur_buf ^= 1;
+		ctx->cur_buf = (ctx->cur_buf + 1) % ctx->num_bufs;
 	}
 	return 0;
 
@@ -472,9 +507,9 @@ fail_no_dma:
 
 static void free_staging_bufs(struct xor_dio_ctx *ctx)
 {
-	int b;
+	u32 b;
 
-	for (b = 0; b < XD_NUM_BUFS; b++) {
+	for (b = 0; b < ctx->num_bufs; b++) {
 		struct xd_buf *buf = &ctx->bufs[b];
 
 		kfree(buf->bvecs);
@@ -491,8 +526,7 @@ static int xor_dio_open(struct inode *inode, struct file *file)
 {
 	struct xor_dio_ctx *ctx;
 	u64 requested;
-	u32 pages, p;
-	int b;
+	u32 pages, p, b;
 
 	ctx = kzalloc(sizeof(*ctx), GFP_KERNEL);
 	if (!ctx)
@@ -500,13 +534,16 @@ static int xor_dio_open(struct inode *inode, struct file *file)
 	mutex_init(&ctx->lock);
 	init_completion(&ctx->xor_done);
 
+	ctx->max_inflight = clamp_t(u32, max_inflight, 1, XD_MAX_BUFS - 1);
+	ctx->num_bufs = ctx->max_inflight + 1;
+
 	requested = (u64)staging_kb * 1024;
 	pages = DIV_ROUND_UP(requested, PAGE_SIZE);
 	pages = clamp_t(u32, pages, XD_MIN_STAGING_PAGES, XD_MAX_STAGING_PAGES);
 	ctx->staging_pages_nr = pages;
 	ctx->staging_size = pages * PAGE_SIZE;
 
-	for (b = 0; b < XD_NUM_BUFS; b++) {
+	for (b = 0; b < ctx->num_bufs; b++) {
 		struct xd_buf *buf = &ctx->bufs[b];
 
 		init_completion(&buf->io_done);
@@ -626,8 +663,11 @@ static long xor_dio_ioctl(struct file *file, unsigned int cmd, unsigned long arg
 		ctx->file_pos = 0;
 		ctx->stream_len = 0;
 		ctx->cur_buf = 0;
-		ctx->bufs[0].filled = 0;
-		ctx->bufs[1].filled = 0;
+		{
+			u32 b;
+			for (b = 0; b < ctx->num_bufs; b++)
+				ctx->bufs[b].filled = 0;
+		}
 		ctx->poisoned = false;
 		mutex_unlock(&ctx->lock);
 		if (old)
@@ -681,11 +721,12 @@ static long xor_dio_ioctl(struct file *file, unsigned int cmd, unsigned long arg
 		ctx->target = NULL;
 		dma_bad = ctx->dma_poisoned;
 		if (!dma_bad) {
+			u32 b;
 			ctx->file_pos = 0;
 			ctx->stream_len = 0;
 			ctx->cur_buf = 0;
-			ctx->bufs[0].filled = 0;
-			ctx->bufs[1].filled = 0;
+			for (b = 0; b < ctx->num_bufs; b++)
+				ctx->bufs[b].filled = 0;
 			ctx->poisoned = false;
 			ctx->ntinies = 0;
 		}
@@ -762,7 +803,7 @@ static ssize_t xor_dio_splice_write(struct pipe_inode_info *pipe,
 			mutex_unlock(&ctx->lock);
 			return err;
 		}
-		ctx->cur_buf ^= 1;
+		ctx->cur_buf = (ctx->cur_buf + 1) % ctx->num_bufs;
 		cur = &ctx->bufs[ctx->cur_buf];
 	}
 	/* Ensure the active buffer is not still in flight before writing into it. */
@@ -850,7 +891,7 @@ static ssize_t xor_dio_write_iter(struct kiocb *iocb, struct iov_iter *from)
 				mutex_unlock(&ctx->lock);
 				return err;
 			}
-			ctx->cur_buf ^= 1;
+			ctx->cur_buf = (ctx->cur_buf + 1) % ctx->num_bufs;
 			cur = &ctx->bufs[ctx->cur_buf];
 			if (cur->io_inflight) {
 				err = wait_buf_io(ctx, cur);
@@ -880,7 +921,7 @@ static ssize_t xor_dio_write_iter(struct kiocb *iocb, struct iov_iter *from)
 				mutex_unlock(&ctx->lock);
 				return err;
 			}
-			ctx->cur_buf ^= 1;
+			ctx->cur_buf = (ctx->cur_buf + 1) % ctx->num_bufs;
 		}
 	}
 	mutex_unlock(&ctx->lock);
@@ -926,9 +967,9 @@ static int __init xor_dio_init(void)
 		pr_err(XOR_DIO_NAME ": no DMA_MEMCPY channel\n");
 		return -ENODEV;
 	}
-	pr_info(XOR_DIO_NAME ": %d channel(s), using %s, staging_kb=%u x %d, trust_pp=%d\n",
+	pr_info(XOR_DIO_NAME ": %d channel(s), using %s, staging_kb=%u, max_inflight=%u, trust_pp=%d\n",
 		xor_nchans, dma_chan_name(xor_chans[0]), staging_kb,
-		XD_NUM_BUFS, trust_pp_pages);
+		clamp_t(u32, max_inflight, 1, XD_MAX_BUFS - 1), trust_pp_pages);
 
 	ret = misc_register(&xor_dio_miscdev);
 	if (ret) {
