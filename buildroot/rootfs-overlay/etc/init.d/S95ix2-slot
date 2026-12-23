@@ -1,0 +1,71 @@
+#!/bin/sh
+#
+# Mark the currently booted USB A/B slot as good by resetting its boot
+# attempt counter to 3 in ix2-env.txt on the USB drive (never in NAND).
+# Runs after the critical init scripts so a broken image does not get
+# committed as healthy before watchdog/SSH are up.
+#
+
+case "$1" in
+start)
+	;;
+*)
+	exit 0
+	;;
+esac
+
+. /usr/lib/ix2-200/bootstate.sh
+
+slot="$(tr ' ' '\n' < /proc/cmdline |
+	sed -n 's/^ix2\.slot=\([AB]\)$/\1/p' | head -n 1)"
+[ -n "$slot" ] || exit 0
+
+if ! pidof watchdog >/dev/null 2>&1; then
+	echo "ix2-slot: watchdog is not running; not marking slot $slot good"
+	exit 0
+fi
+if ! pidof dropbear >/dev/null 2>&1; then
+	echo "ix2-slot: dropbear is not running; not marking slot $slot good"
+	exit 0
+fi
+
+part="$(ix2_wait_part 40)" || {
+	echo "ix2-slot: IX2BOOT partition not found"
+	exit 0
+}
+mnt="$(mktemp -d /tmp/ix2-bootstate.XXXXXX)"
+cleanup() {
+	ix2_umount "$mnt"
+	rmdir "$mnt" 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM
+
+if ! ix2_mount_part "$part" "$mnt"; then
+	echo "ix2-slot: failed to mount $part"
+	cleanup
+	trap - EXIT INT TERM
+	exit 0
+fi
+
+if ix2_read_state "$mnt"; then
+	write=0
+	if [ "$slot" = "A" ] && [ "$BOOT_A_LEFT" != "3" ]; then
+		BOOT_A_LEFT=3
+		write=1
+	fi
+	if [ "$slot" = "B" ] && [ "$BOOT_B_LEFT" != "3" ]; then
+		BOOT_B_LEFT=3
+		write=1
+	fi
+	if [ "$write" = 1 ]; then
+		if ! ix2_write_state "$mnt"; then
+			echo "ix2-slot: failed to update A/B state for slot $slot"
+		fi
+	fi
+else
+	echo "ix2-slot: no valid A/B state file on $part"
+fi
+
+cleanup
+trap - EXIT INT TERM
+exit 0

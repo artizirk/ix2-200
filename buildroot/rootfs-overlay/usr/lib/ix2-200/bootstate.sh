@@ -10,7 +10,7 @@ IX2_ENV_FILE="ix2-env.txt"
 IX2_ENV_NEW="ix2-env.new"
 
 ix2_find_part() {
-	part="$(blkid -L IX2BOOT 2>/dev/null | head -n 1)"
+	part="$(blkid -c /dev/null -L IX2BOOT 2>/dev/null | head -n 1)"
 	if [ -n "$part" ] && [ -b "$part" ]; then
 		printf '%s\n' "$part"
 		return 0
@@ -50,10 +50,10 @@ ix2_umount() {
 ix2_read_state() {
 	mnt="$1"
 	f="$mnt/$IX2_ENV_FILE"
-	[ -f "$f" ] || f="$mnt/$IX2_ENV_NEW"
-	[ -f "$f" ] || return 1
+	[ -s "$f" ] || f="$mnt/$IX2_ENV_NEW"
+	[ -s "$f" ] || return 1
 
-	content="$(tr -d '\000' < "$f")"
+	content="$(tr -d '\000\r' < "$f")"
 	BOOT_ORDER="$(printf '%s\n' "$content" | sed -n 's/^BOOT_ORDER=//p' | head -n 1)"
 	BOOT_A_LEFT="$(printf '%s\n' "$content" | sed -n 's/^BOOT_A_LEFT=//p' | head -n 1)"
 	BOOT_B_LEFT="$(printf '%s\n' "$content" | sed -n 's/^BOOT_B_LEFT=//p' | head -n 1)"
@@ -76,7 +76,6 @@ ix2_write_state() {
 	printf 'BOOT_ORDER=%s\nBOOT_A_LEFT=%s\nBOOT_B_LEFT=%s\n' \
 		"$BOOT_ORDER" "$BOOT_A_LEFT" "$BOOT_B_LEFT" > "$new" || return 1
 	sync
-	rm -f "$final" || return 1
 	mv "$new" "$final" || return 1
 	sync
 	return 0
@@ -88,10 +87,10 @@ ix2_fetch_image() {
 
 	rm -f "$dst" || return 1
 	case "$src" in
-	http://*|https://*|ftp://*)
+	http://*)
 		attempt=0
 		while [ "$attempt" -lt 5 ]; do
-			if wget -O "$dst" "$src"; then
+			if wget -T 30 -O "$dst" "$src"; then
 				break
 			fi
 			rm -f "$dst"
@@ -116,6 +115,15 @@ ix2_fetch_image() {
 	magic="$(od -An -tx1 -N4 "$dst" | tr -d ' \n')"
 	if [ "$magic" != "d00dfeed" ]; then
 		echo "error: $src is not a FIT image (magic '$magic')" >&2
+		rm -f "$dst"
+		return 1
+	fi
+	size="$(wc -c < "$dst" | tr -d ' ')"
+	total_hex="$(od -An -tx1 -j4 -N4 "$dst" | tr -d ' \n' | sed 's/^0*//')"
+	[ -n "$total_hex" ] || total_hex=0
+	size_hex="$(printf '%x' "$size")"
+	if [ "$total_hex" != "$size_hex" ]; then
+		echo "error: $src is truncated or has trailing data (FDT size 0x$total_hex, file size 0x$size_hex)" >&2
 		rm -f "$dst"
 		return 1
 	fi

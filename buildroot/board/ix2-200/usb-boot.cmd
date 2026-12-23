@@ -1,7 +1,23 @@
 echo "ix2-200 USB A/B boot"
 setenv loadaddr 0x08000000
 setenv ix2_env_addr 0x01c00000
-setenv ix2_bootargs "console=ttyS0,115200n8"
+if test -z "${bootargs}"; then
+	setenv ix2_bootargs "console=ttyS0,115200n8"
+else
+	setenv ix2_bootargs "${bootargs}"
+fi
+
+# Bootflow sets devtype/devnum/distro_bootpart for the device holding this
+# script; fall back to the first USB partition when run from boot.cmd.
+if test -z "${devtype}"; then
+	setenv devtype "usb"
+fi
+if test -z "${devnum}"; then
+	setenv devnum "0"
+fi
+if test -z "${distro_bootpart}"; then
+	setenv distro_bootpart "1"
+fi
 
 # Defaults if ix2-env.txt is missing or incomplete. The A/B state lives on
 # the USB filesystem and is imported/exported with U-Boot's env commands;
@@ -15,13 +31,17 @@ if test -z "${ix2_usb_started}"; then
 	setenv ix2_usb_started 1
 fi
 
-if fatload usb 0:1 ${ix2_env_addr} ix2-env.txt; then
-	echo "Loaded ix2-200 A/B state from USB"
-	env import -t ${ix2_env_addr} ${filesize} BOOT_ORDER BOOT_A_LEFT BOOT_B_LEFT
+if fatload ${devtype} ${devnum}:${distro_bootpart} ${ix2_env_addr} ix2-env.txt; then
+	if test -n "${filesize}" && test "${filesize}" != "0"; then
+		echo "Loaded ix2-200 A/B state from USB"
+		env import -t -r ${ix2_env_addr} ${filesize} BOOT_ORDER BOOT_A_LEFT BOOT_B_LEFT
+	fi
 else
-	if fatload usb 0:1 ${ix2_env_addr} ix2-env.new; then
-		echo "Loaded ix2-200 A/B state from USB (new)"
-		env import -t ${ix2_env_addr} ${filesize} BOOT_ORDER BOOT_A_LEFT BOOT_B_LEFT
+	if fatload ${devtype} ${devnum}:${distro_bootpart} ${ix2_env_addr} ix2-env.new; then
+		if test -n "${filesize}" && test "${filesize}" != "0"; then
+			echo "Loaded ix2-200 A/B state from USB (new)"
+			env import -t -r ${ix2_env_addr} ${filesize} BOOT_ORDER BOOT_A_LEFT BOOT_B_LEFT
+		fi
 	else
 		echo "No ix2-env.txt on USB; using defaults"
 	fi
@@ -61,13 +81,18 @@ for slot in ${BOOT_ORDER}; do
 
 			# Persist the decremented boot attempt count on USB.
 			env export -t ${ix2_env_addr} BOOT_ORDER BOOT_A_LEFT BOOT_B_LEFT
-			if fatwrite usb 0:1 ${ix2_env_addr} ix2-env.new ${filesize}; then
-				fatrm usb 0:1 ix2-env.txt
-				mv usb 0:1 ix2-env.new ix2-env.txt
+			if fatwrite ${devtype} ${devnum}:${distro_bootpart} ${ix2_env_addr} ix2-env.new ${filesize}; then
+				if mv ${devtype} ${devnum}:${distro_bootpart} ix2-env.new ix2-env.txt; then
+					echo "Saved A/B state to USB"
+				else
+					echo "Warning: failed to rename ix2-env.new"
+				fi
+			else
+				echo "Warning: failed to write ix2-env.new"
 			fi
 
 			echo "Trying USB slot ${slot} (${ix2_left} attempts left)"
-			if fatload usb 0:1 ${loadaddr} ${ix2_image}; then
+			if fatload ${devtype} ${devnum}:${distro_bootpart} ${loadaddr} ${ix2_image}; then
 				setenv bootargs "${ix2_bootargs} ix2.boot=usb ix2.slot=${slot}"
 				bootm ${loadaddr}
 			else

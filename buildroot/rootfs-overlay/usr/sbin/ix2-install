@@ -12,7 +12,7 @@ set -eu
 
 DEFAULT_SOURCE="${IX2_IMAGE_URL:-http://ix2-200.arti.ee/image.itb}"
 EMBEDDED_BOOTSCRIPT="/usr/lib/ix2-200/boot.scr.uimg"
-MNT="/tmp/ix2-usb-mnt"
+MNT="$(mktemp -d /tmp/ix2-usb-mnt.XXXXXX)"
 
 DEVICE=""
 SOURCE="$DEFAULT_SOURCE"
@@ -122,7 +122,7 @@ unmount_dev_partitions() {
 	dev="$1"
 	base="$(basename "$dev")"
 	mounted="$(awk -v base="$base" \
-		'$1 ~ "^/dev/" base "[0-9]*$" { print $1 }' /proc/mounts |
+		'$1 ~ "^/dev/" base "(p?[0-9]+)?$" { print $2 }' /proc/mounts |
 		sort -u)"
 	for m in $mounted; do
 		log "unmounting $m"
@@ -147,6 +147,9 @@ confirm_format() {
 
 install_fresh() {
 	dev="$DEVICE"
+	if [ -z "$dev" ]; then
+		dev="$(find_usb_disk)"
+	fi
 	[ -b "$dev" ] || die "not a block device: $dev"
 	is_partition "$dev" && die "specify the whole disk, not partition $dev"
 	if [ "$FORCE" != 1 ] && ! is_usb_disk "$dev"; then
@@ -177,10 +180,10 @@ install_fresh() {
 	mkfs.vfat -F 32 -n IX2BOOT "$part" >/dev/null ||
 		die "failed to create FAT32 filesystem on $part"
 
-	mkdir -p "$MNT"
 	ix2_mount_part "$part" "$MNT" || die "failed to mount $part"
 	cleanup() {
 		ix2_umount "$MNT"
+		rmdir "$MNT" 2>/dev/null || true
 	}
 	trap cleanup EXIT INT TERM
 
@@ -189,12 +192,12 @@ install_fresh() {
 	ix2_fetch_image "$SOURCE" "$tmp" || die "failed to download image"
 
 	log "writing slot A and slot B"
-	rm -f "$MNT/image-a.itb" "$MNT/image-b.itb"
-	cp "$tmp" "$MNT/image-a.itb" || die "failed to write slot A"
-	cp "$tmp" "$MNT/image-b.itb" || die "failed to write slot B"
-	rm -f "$tmp"
+	mv "$tmp" "$MNT/image-a.itb" || die "failed to write slot A"
+	cp "$MNT/image-a.itb" "$MNT/image-b.itb" || die "failed to write slot B"
 
-	cp "$EMBEDDED_BOOTSCRIPT" "$MNT/boot.scr.uimg" ||
+	cp "$EMBEDDED_BOOTSCRIPT" "$MNT/boot.scr.uimg.new" ||
+		die "failed to stage USB boot script"
+	mv "$MNT/boot.scr.uimg.new" "$MNT/boot.scr.uimg" ||
 		die "failed to write USB boot script"
 
 	BOOT_ORDER="A B"
@@ -206,6 +209,7 @@ install_fresh() {
 	printf 'sha256=%s\n' "$sha" > "$MNT/image.sha256"
 
 	ix2_umount "$MNT"
+	rmdir "$MNT" 2>/dev/null || true
 	trap - EXIT INT TERM
 
 	log "installed image to $part (slots A and B, active A)"
@@ -230,10 +234,10 @@ upgrade() {
 	fi
 	[ -b "$part" ] || die "IX2BOOT partition not found: $part"
 
-	mkdir -p "$MNT"
 	ix2_mount_part "$part" "$MNT" || die "failed to mount $part"
 	cleanup() {
 		ix2_umount "$MNT"
+		rmdir "$MNT" 2>/dev/null || true
 	}
 	trap cleanup EXIT INT TERM
 
@@ -242,7 +246,17 @@ upgrade() {
 	active="$(tr ' ' '\n' < /proc/cmdline |
 		sed -n 's/^ix2\.slot=\([AB]\)$/\1/p' | head -n 1)"
 	if [ -z "$active" ]; then
-		active="$(printf '%s\n' "$BOOT_ORDER" | cut -d' ' -f1)"
+		for slot in $BOOT_ORDER; do
+			case "$slot" in
+			A) left="$BOOT_A_LEFT" ;;
+			B) left="$BOOT_B_LEFT" ;;
+			*) continue ;;
+			esac
+			if [ "${left:-0}" -gt 0 ]; then
+				active="$slot"
+				break
+			fi
+		done
 	fi
 	case "$active" in
 	A) inactive="B" ;;
@@ -260,11 +274,13 @@ upgrade() {
 	target="$MNT/image-${inactive_lc}.itb"
 	log "writing $target"
 	sync
-	rm -f "$target" || die "failed to remove old $target"
 	mv "$tmp" "$target" || die "failed to install $target"
 
 	if ! cmp -s "$EMBEDDED_BOOTSCRIPT" "$MNT/boot.scr.uimg"; then
-		cp "$EMBEDDED_BOOTSCRIPT" "$MNT/boot.scr.uimg" ||
+		cp "$EMBEDDED_BOOTSCRIPT" "$MNT/boot.scr.uimg.new" ||
+			die "failed to stage USB boot script"
+		sync
+		mv "$MNT/boot.scr.uimg.new" "$MNT/boot.scr.uimg" ||
 			die "failed to update USB boot script"
 	fi
 
@@ -287,6 +303,7 @@ upgrade() {
 	printf 'sha256=%s\n' "$sha" > "$MNT/image.sha256"
 
 	ix2_umount "$MNT"
+	rmdir "$MNT" 2>/dev/null || true
 	trap - EXIT INT TERM
 
 	log "installed image to slot $inactive (order: $BOOT_ORDER)"

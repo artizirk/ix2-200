@@ -1,0 +1,62 @@
+#!/bin/sh
+#
+# Start the hardware watchdog daemon.
+#
+# The Orion/Kirkwood watchdog counter is 32 bits at TCLK (200 MHz here),
+# so the maximum hardware timeout is about 21 seconds. Use a 20 second
+# timeout and reset it every 5 seconds. This starts after the critical
+# network/SSH init scripts so an early boot hang is handled by the kernel
+# open-timeout path (or U-Boot's watchdog) rather than this daemon.
+#
+
+WATCHDOG=/sbin/watchdog
+DEV=/dev/watchdog
+
+start() {
+	printf "Starting watchdog: "
+	if [ ! -e "$DEV" ]; then
+		echo "FAIL (no $DEV)"
+		return 1
+	fi
+	if pidof watchdog >/dev/null 2>&1; then
+		echo "OK (already running)"
+		return 0
+	fi
+	$WATCHDOG -T 20 -t 5 "$DEV"
+	status=$?
+	sleep 0.2
+	if [ "$status" -eq 0 ] && pidof watchdog >/dev/null 2>&1; then
+		echo "OK"
+		return 0
+	fi
+	echo "FAIL"
+	return 1
+}
+
+stop() {
+	# Keep the watchdog armed during shutdown/reboot; the shutdown path
+	# should reset the board if it hangs.
+	return 0
+}
+
+restart() {
+	# The daemon cannot be restarted without disarming the watchdog;
+	# leave it running instead.
+	start
+}
+
+case "$1" in
+	start|restart|reload)
+		start
+		status=$?
+		;;
+	stop)
+		stop
+		status=$?
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart|reload}"
+		status=1
+		;;
+esac
+exit "$status"

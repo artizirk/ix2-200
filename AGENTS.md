@@ -103,12 +103,14 @@ altbootcmd=setenv autoload no; if dhcp; then if wget ${scriptaddr} http://ix2-20
   the UBIFS volume `ubi0:data` on `/data`, and points `/etc/dropbear` at
   `/data/dropbear` so SSH host keys persist across reboots and upgrades.
 - U-Boot starts the Kirkwood hardware watchdog (`watchdog-timer@20300`,
-  `orion_wdt`, `marvell,orion-wdt`) with a 20 s timeout and services it every
-  1 s via the cyclic framework; Linux keeps it alive during boot
-  (`CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED`) and `/etc/init.d/S15watchdog` runs
-  BusyBox `watchdog -T 20 -t 5 /dev/watchdog` to reset the board on userspace
-  hangs. A hang before Linux marks the USB A/B slot good consumes an attempt,
-  so repeated watchdog resets fall back to the other slot.
+  `orion_wdt`, `marvell,orion-wdt`) with a 20 s timeout, services it every
+  1 s via the cyclic framework, and pets it once more in
+  `board_quiesce_devices()` at Linux handoff. Linux keeps it alive during
+  early boot (`CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED`,
+  `CONFIG_WATCHDOG_OPEN_TIMEOUT=60`) and `/etc/init.d/S60watchdog` starts
+  BusyBox `watchdog -T 20 -t 5 /dev/watchdog` after dropbear. A hang before
+  Linux marks the USB A/B slot good consumes an attempt, so repeated watchdog
+  resets fall back to the other slot.
 - Self-install / USB A/B boot is available from the Buildroot image without
   touching the NAND U-Boot environment:
   - `ix2-install [-d /dev/sdX]` (defaults to fetching
@@ -125,7 +127,8 @@ altbootcmd=setenv autoload no; if dhcp; then if wget ${scriptaddr} http://ix2-20
     `BOOT_A_LEFT`, `BOOT_B_LEFT`) lives in `ix2-env.txt` on the USB drive,
     read/written with U-Boot `env import`/`env export`; the NAND U-Boot env is
     never modified. U-Boot retries a slot 3 times before falling back, and
-    `S25ix2-slot` marks the booted slot good by resetting its counter to 3.
+    `S95ix2-slot` marks the booted slot good by resetting its counter to 3 only
+    after watchdog and dropbear are running.
   - The network `boot.scr.uimg` tries the installed USB `boot.scr.uimg` first
     and then TFTP as before; without network, the existing NAND `bootcmd`
     fallback `bootflow scan -lb` discovers the USB `/boot.scr.uimg`.

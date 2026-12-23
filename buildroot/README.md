@@ -155,8 +155,9 @@ Boot selection:
   the selected slot (saved back to `ix2-env.txt` on USB), loads
   `image-a.itb` / `image-b.itb`, and passes `ix2.boot=usb ix2.slot=A|B` in
   `bootargs`. A slot has 3 attempts before U-Boot falls back to the other
-  slot (including on FIT/load failure in the same boot). `S25ix2-slot` resets
-  the booted slot's counter to 3 once Linux starts.
+  slot (including on FIT/load failure in the same boot). `S95ix2-slot` resets
+  the booted slot's counter to 3 once Linux starts and watchdog/dropbear are
+  running.
 - `ix2-upgrade` writes the image to the inactive slot, updates the USB boot
   script if needed, and sets `BOOT_ORDER` to try the new slot first while
   preserving the old slot as fallback.
@@ -196,9 +197,11 @@ once `image.itb` is on an ext2/ext4 partition.
   `rtc0` by the kernel (`RTC_SYSTOHC`) and the ntpd `-S` RTC hook (and on
   `S50ntpd stop`)
 - **Watchdog:** Kirkwood/Orion hardware watchdog via the Linux `orion_wdt`
-  driver; `S15watchdog` runs BusyBox `watchdog -T 20 -t 5 /dev/watchdog`.
-  U-Boot also starts the watchdog with a 20 s timeout and services it during
-  boot, handing it over to Linux (`CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED`)
+  driver; `S60watchdog` runs BusyBox `watchdog -T 20 -t 5 /dev/watchdog`
+  after dropbear, with kernel `CONFIG_WATCHDOG_OPEN_TIMEOUT=60` so early init
+  hangs reset. U-Boot also starts the watchdog with a 20 s timeout, services
+  it during boot, and pets it once more at handoff (`board_quiesce_devices()`),
+  handing it over to Linux (`CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED`)
 - **Board / hardware debug:** `sensors` (LM63), `i2cdetect`, `i2cdump`,
   `i2cget`, `i2cset`, `gpiodetect`, `gpioinfo`, `gpioset`, `lsusb`,
   `lspci`, `strace`, `lsof`, `dmesg`, `devmem`, debugfs mounted at

@@ -100,6 +100,14 @@ CONFIG_XFS_FS=y
 # LED triggers: network activity on backup LED, heartbeat on power LED.
 CONFIG_LEDS_TRIGGER_NETDEV=y
 
+# Hardware watchdog: U-Boot starts the Orion watchdog before bootm, kernel
+# keeps it alive during early boot, and stops petting if userspace has not
+# opened /dev/watchdog within 60 seconds so init hangs reset the board.
+CONFIG_WATCHDOG=y
+CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED=y
+CONFIG_WATCHDOG_OPEN_TIMEOUT=60
+CONFIG_ORION_WATCHDOG=y
+
 # UBI/UBIFS for the NAND data partition
 CONFIG_MTD_UBI=y
 CONFIG_UBIFS_FS=y

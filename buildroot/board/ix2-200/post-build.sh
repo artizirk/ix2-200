@@ -29,6 +29,8 @@ mkdir -p "$TARGET_DIR/usr/lib/ix2-200"
 	"$TARGET_DIR/usr/lib/ix2-200/boot.scr.uimg"
 
 rm -f "$TARGET_DIR/etc/init.d/S50sshd" \
+	"$TARGET_DIR/etc/init.d/S15watchdog" \
+	"$TARGET_DIR/etc/init.d/S25ix2-slot" \
 	"$TARGET_DIR/usr/sbin/sshd" \
 	"$TARGET_DIR/usr/libexec/sshd-session" \
 	"$TARGET_DIR/usr/libexec/sshd-auth"

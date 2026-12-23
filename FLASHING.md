@@ -5,18 +5,18 @@
 ```text
 firmware/ix2-200-u-boot.kwb
 size:   616704 bytes (0x96900)
-CRC32:  8dbca586
-SHA256: 5be9986fd22e9daaa3861f98180edeb9c7dfe4981b4fd01cb4872e8158624b3c
+CRC32:  5d4494d7
+SHA256: 254066ec4c293ba6c70cb87b15d059a8609b8861603a8090c3c53347d73389a3
 ```
 
-Built from the `u-boot` branch `ix2-200` (latest board/feature commit
-`1bb2b942528e`, including the `mvgbe` RX descriptor re-arm fix, lwIP
-bootstage progress markers, 3-stage power-LED boot progress, the
-NAND/env/field-update configuration, and Kirkwood `orion_wdt` watchdog
-support with 20 s timeout servicing).
+Built from the `u-boot` branch `ix2-200` (board/feature commit
+`f377689cac52` plus local watchdog timeout/handoff fixes, including the
+`mvgbe` RX descriptor re-arm fix, lwIP bootstage progress markers, 3-stage
+power-LED boot progress, the NAND/env/field-update configuration, and
+Kirkwood `orion_wdt` watchdog support with 20 s timeout servicing).
 
-The embedded banner is `U-Boot 2027.01-rc4-00007-g1bb2b942528e-dirty
-(Dec 23 2026 - 23:33:08 +0200) Iomega StorCenter ix2-200` (dirty due to the
+The embedded banner is `U-Boot 2027.01-rc4-00008-gf377689cac52-dirty
+(Dec 24 2026 - 00:07:50 +0200) Iomega StorCenter ix2-200` (dirty due to the
 local watchdog changes and `tools/Makefile` `-DOPENSSL_ENGINE_STUBS`
 host-build workaround).
 
@@ -70,7 +70,7 @@ This works from either the stock `Marvell>>` prompt or the new
    ```text
    crc32 0x02000000 0x96900
    ```
-   Expected CRC32: `8dbca586`. For rebuilt images substitute the actual size
+   Expected CRC32: `5d4494d7`. For rebuilt images substitute the actual size
    and CRC32; current images are ~`0x96900` bytes and must be erased/written
    with a size up to `0xa0000`.
 
@@ -92,7 +92,7 @@ This works from either the stock `Marvell>>` prompt or the new
    nand read 0x03000000 0x0 0x96900
    crc32 0x03000000 0x96900
    ```
-   Expected CRC32: `8dbca586`.
+   Expected CRC32: `5d4494d7`.
 
 6. Reset the board:
    ```text
@@ -164,4 +164,5 @@ The shipped `firmware/ix2-200-u-boot.kwb` image was tested on the ix2-200 with:
 - Hardware watchdog `watchdog-timer@20300` via `orion_wdt` (`marvell,orion-wdt`):
   starts automatically with a 20 s timeout, serviced every 1 s by U-Boot's
   cyclic framework, handed off to Linux (`CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED`)
-  and taken over by `/etc/init.d/S15watchdog`; unserviced Linux reset verified
+  (petted once more in `board_quiesce_devices()` at handoff) and taken over
+  by `/etc/init.d/S60watchdog`; unserviced Linux reset verified
