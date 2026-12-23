@@ -12,5 +12,7 @@ ix2-200 debug/benchmark system (root/root, serial console is autologin)
 TCP/network: run `iperf3 -s` on the host, then `iperf3 -c <host>` here.
 FIO:         run `fio --name=seqread --filename=/dev/sda --rw=read --bs=1M`
              (use a scratch device, not the boot medium).
+Install:     `ix2-install -d /dev/sdb` installs image to USB A/B slots
+Upgrade:     `ix2-upgrade` writes the inactive slot on the USB boot drive
 EOF
 fi

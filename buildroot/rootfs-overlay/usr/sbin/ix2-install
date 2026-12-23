@@ -1,0 +1,300 @@
+#!/bin/sh
+# Install or upgrade the ix2-200 Buildroot image on a local USB drive.
+#
+# Fresh install creates a FAT32 partition labelled IX2BOOT with two A/B
+# image slots (image-a.itb, image-b.itb), the USB A/B boot script, and an
+# ix2-env.txt boot-state file. No NAND data (including the U-Boot NAND
+# environment) is modified.
+
+set -eu
+
+. /usr/lib/ix2-200/bootstate.sh
+
+DEFAULT_SOURCE="${IX2_IMAGE_URL:-http://ix2-200.arti.ee/image.itb}"
+EMBEDDED_BOOTSCRIPT="/usr/lib/ix2-200/boot.scr.uimg"
+MNT="/tmp/ix2-usb-mnt"
+
+DEVICE=""
+SOURCE="$DEFAULT_SOURCE"
+MODE="install"
+YES=0
+FORCE=0
+
+usage() {
+	cat <<'EOF'
+Usage: ix2-install [options]
+       ix2-upgrade [options]
+
+Options:
+  -d, --device DEV    USB block device (install) or partition (upgrade)
+  -s, --source SRC    FIT image URL/file (default: http://ix2-200.arti.ee/image.itb)
+  -u, --upgrade       Upgrade the inactive A/B slot on an installed USB drive
+  -y, --yes           Do not ask for confirmation
+  -f, --force         Allow non-USB devices
+  -h, --help          Show this help
+
+Without --device, the single removable/USB disk is auto-detected for a
+fresh install, and the IX2BOOT partition is found by label for an upgrade.
+EOF
+}
+
+die() {
+	echo "ix2-install: $*" >&2
+	exit 1
+}
+
+log() {
+	echo "ix2-install: $*"
+}
+
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+	-d|--device)
+		[ "$#" -ge 2 ] || die "$1 needs an argument"
+		DEVICE="$2"
+		shift 2
+		;;
+	-s|--source)
+		[ "$#" -ge 2 ] || die "$1 needs an argument"
+		SOURCE="$2"
+		shift 2
+		;;
+	-u|--upgrade)
+		MODE="upgrade"
+		shift
+		;;
+	-y|--yes)
+		YES=1
+		shift
+		;;
+	-f|--force)
+		FORCE=1
+		shift
+		;;
+	-h|--help)
+		usage
+		exit 0
+		;;
+	*)
+		die "unknown option: $1"
+		;;
+	esac
+done
+
+[ -x "$EMBEDDED_BOOTSCRIPT" ] || [ -f "$EMBEDDED_BOOTSCRIPT" ] ||
+	die "missing embedded boot script: $EMBEDDED_BOOTSCRIPT"
+
+find_usb_disk() {
+	found=""
+	for sysdev in /sys/block/sd*; do
+		[ -e "$sysdev" ] || continue
+		name="${sysdev##*/}"
+		dev="/dev/$name"
+		[ -b "$dev" ] || continue
+		if [ "$(cat "$sysdev/removable" 2>/dev/null || echo 0)" = "1" ] ||
+		   readlink -f "$sysdev" | grep -q '/usb'; then
+			if [ -n "$found" ]; then
+				die "multiple USB disks found ($found, $dev); use --device"
+			fi
+			found="$dev"
+		fi
+	done
+	[ -n "$found" ] || die "no USB disk found; use --device"
+	printf '%s\n' "$found"
+}
+
+is_usb_disk() {
+	dev="$1"
+	name="$(basename "$dev")"
+	sysdev="/sys/block/$name"
+	[ -e "$sysdev" ] || return 1
+	[ "$(cat "$sysdev/removable" 2>/dev/null || echo 0)" = "1" ] && return 0
+	readlink -f "$sysdev" | grep -q '/usb'
+}
+
+is_partition() {
+	dev="$1"
+	name="$(basename "$dev")"
+	[ -e "/sys/class/block/$name/partition" ]
+}
+
+unmount_dev_partitions() {
+	dev="$1"
+	base="$(basename "$dev")"
+	mounted="$(awk -v base="$base" \
+		'$1 ~ "^/dev/" base "[0-9]*$" { print $1 }' /proc/mounts |
+		sort -u)"
+	for m in $mounted; do
+		log "unmounting $m"
+		umount "$m" || die "failed to unmount $m"
+	done
+}
+
+confirm_format() {
+	dev="$1"
+	[ "$YES" = 1 ] && return 0
+	if [ ! -t 0 ]; then
+		die "refusing to erase $dev without --yes"
+	fi
+	printf 'WARNING: this will erase %s and install the ix2-200 A/B image.\n' "$dev" >&2
+	printf 'Continue? [y/N] ' >&2
+	read -r answer || answer=""
+	case "$answer" in
+	y|Y|yes|YES) return 0 ;;
+	*) die "aborted" ;;
+	esac
+}
+
+install_fresh() {
+	dev="$DEVICE"
+	[ -b "$dev" ] || die "not a block device: $dev"
+	is_partition "$dev" && die "specify the whole disk, not partition $dev"
+	if [ "$FORCE" != 1 ] && ! is_usb_disk "$dev"; then
+		die "refusing non-USB device $dev without --force"
+	fi
+
+	confirm_format "$dev"
+	unmount_dev_partitions "$dev"
+
+	log "creating MBR partition table and FAT32 IX2BOOT on $dev"
+	printf 'label: dos\n,,c\n' |
+		sfdisk --wipe always --wipe-partitions always "$dev" >/dev/null
+
+	case "$dev" in
+	*[0-9]) part="${dev}p1" ;;
+	*) part="${dev}1" ;;
+	esac
+
+	i=0
+	while [ ! -b "$part" ] && [ "$i" -lt 20 ]; do
+		blockdev --rereadpt "$dev" >/dev/null 2>&1 || true
+		mdev -s >/dev/null 2>&1 || true
+		sleep 0.25
+		i=$((i + 1))
+	done
+	[ -b "$part" ] || die "partition $part did not appear after partitioning"
+
+	mkfs.vfat -F 32 -n IX2BOOT "$part" >/dev/null ||
+		die "failed to create FAT32 filesystem on $part"
+
+	mkdir -p "$MNT"
+	ix2_mount_part "$part" "$MNT" || die "failed to mount $part"
+	cleanup() {
+		ix2_umount "$MNT"
+	}
+	trap cleanup EXIT INT TERM
+
+	tmp="$MNT/image.install"
+	log "fetching $SOURCE"
+	ix2_fetch_image "$SOURCE" "$tmp" || die "failed to download image"
+
+	log "writing slot A and slot B"
+	rm -f "$MNT/image-a.itb" "$MNT/image-b.itb"
+	cp "$tmp" "$MNT/image-a.itb" || die "failed to write slot A"
+	cp "$tmp" "$MNT/image-b.itb" || die "failed to write slot B"
+	rm -f "$tmp"
+
+	cp "$EMBEDDED_BOOTSCRIPT" "$MNT/boot.scr.uimg" ||
+		die "failed to write USB boot script"
+
+	BOOT_ORDER="A B"
+	BOOT_A_LEFT=3
+	BOOT_B_LEFT=3
+	ix2_write_state "$MNT" || die "failed to write A/B state"
+
+	sha="$(sha256sum "$MNT/image-a.itb" | cut -d' ' -f1)"
+	printf 'sha256=%s\n' "$sha" > "$MNT/image.sha256"
+
+	ix2_umount "$MNT"
+	trap - EXIT INT TERM
+
+	log "installed image to $part (slots A and B, active A)"
+	log "sha256: $sha"
+	log "NAND was not modified; reboot to boot from USB A/B"
+}
+
+upgrade() {
+	part=""
+	if [ -n "$DEVICE" ]; then
+		[ -b "$DEVICE" ] || die "not a block device: $DEVICE"
+		if is_partition "$DEVICE"; then
+			part="$DEVICE"
+		else
+			case "$DEVICE" in
+			*[0-9]) part="${DEVICE}p1" ;;
+			*) part="${DEVICE}1" ;;
+			esac
+		fi
+	else
+		part="$(ix2_wait_part 40)" || die "no partition labelled IX2BOOT found"
+	fi
+	[ -b "$part" ] || die "IX2BOOT partition not found: $part"
+
+	mkdir -p "$MNT"
+	ix2_mount_part "$part" "$MNT" || die "failed to mount $part"
+	cleanup() {
+		ix2_umount "$MNT"
+	}
+	trap cleanup EXIT INT TERM
+
+	ix2_read_state "$MNT" || die "no A/B state file on $part"
+
+	active="$(tr ' ' '\n' < /proc/cmdline |
+		sed -n 's/^ix2\.slot=\([AB]\)$/\1/p' | head -n 1)"
+	if [ -z "$active" ]; then
+		active="$(printf '%s\n' "$BOOT_ORDER" | cut -d' ' -f1)"
+	fi
+	case "$active" in
+	A) inactive="B" ;;
+	B) inactive="A" ;;
+	*) die "cannot determine active A/B slot (got '$active')" ;;
+	esac
+	active_lc="$(printf '%s' "$active" | tr 'AB' 'ab')"
+	inactive_lc="$(printf '%s' "$inactive" | tr 'AB' 'ab')"
+
+	tmp="$MNT/image.upgrade"
+	log "active slot $active; upgrading inactive slot $inactive"
+	log "fetching $SOURCE"
+	ix2_fetch_image "$SOURCE" "$tmp" || die "failed to download image"
+
+	target="$MNT/image-${inactive_lc}.itb"
+	log "writing $target"
+	sync
+	rm -f "$target" || die "failed to remove old $target"
+	mv "$tmp" "$target" || die "failed to install $target"
+
+	if ! cmp -s "$EMBEDDED_BOOTSCRIPT" "$MNT/boot.scr.uimg"; then
+		cp "$EMBEDDED_BOOTSCRIPT" "$MNT/boot.scr.uimg" ||
+			die "failed to update USB boot script"
+	fi
+
+	# Switch boot order to the newly written slot, keeping the old slot as
+	# the fallback. Attempt counters live on USB, not in NAND.
+	BOOT_ORDER="$inactive $active"
+	if [ "$inactive" = "A" ]; then
+		BOOT_A_LEFT=3
+	else
+		BOOT_B_LEFT=3
+	fi
+	if [ "$active" = "A" ]; then
+		BOOT_A_LEFT=3
+	else
+		BOOT_B_LEFT=3
+	fi
+	ix2_write_state "$MNT" || die "failed to update A/B state"
+
+	sha="$(sha256sum "$target" | cut -d' ' -f1)"
+	printf 'sha256=%s\n' "$sha" > "$MNT/image.sha256"
+
+	ix2_umount "$MNT"
+	trap - EXIT INT TERM
+
+	log "installed image to slot $inactive (order: $BOOT_ORDER)"
+	log "sha256: $sha"
+	log "reboot to try slot $inactive; a failed boot falls back to slot $active"
+}
+
+case "$MODE" in
+install) install_fresh ;;
+upgrade) upgrade ;;
+esac

@@ -20,7 +20,10 @@ The system uses BusyBox init, musl libc, and the serial console on
 enabled with a default root password of `root` (change it in
 `configs/ix2_200_debug_defconfig` before using this on an untrusted
 network). Because the root filesystem is an initramfs, everything runs
-from RAM and is not persistent across reboots.
+from RAM and is not persistent across reboots, except `/data` which is the
+UBIFS volume `ubi0:data` on the NAND UBI partition. `/etc/dropbear` is
+symlinked to `/data/dropbear`, so SSH host keys persist across reboots and
+image upgrades.
 
 ## Building
 
@@ -101,9 +104,64 @@ tftpboot ${scriptaddr} boot.scr.uimg
 source ${scriptaddr}
 ```
 
-### USB stick boot
+### USB stick boot and self-install with A/B upgrades
 
-Copy `image.itb` to a FAT/ext2 USB stick, then:
+The image includes `ix2-install` / `ix2-upgrade` and a USB A/B boot script.
+A fresh install writes a single FAT32 partition labelled `IX2BOOT` on the USB
+drive (MBR partition table) containing:
+
+```text
+boot.scr.uimg   U-Boot A/B chooser script
+image-a.itb     slot A FIT image
+image-b.itb     slot B FIT image
+ix2-env.txt     A/B boot state: BOOT_ORDER, BOOT_A_LEFT, BOOT_B_LEFT
+```
+
+From a running Buildroot shell:
+
+```sh
+ix2-install -d /dev/sdb          # fresh install, asks for confirmation
+ix2-install -y -d /dev/sdb       # noninteractive; default source is ix2-200.arti.ee
+ix2-install -d /dev/sdb -s /path/to/image.itb
+ix2-upgrade                      # write newest image from ix2-200.arti.ee to inactive slot
+```
+
+`ix2-install` auto-detects the single removable USB disk when `-d` is omitted.
+Both commands never modify NAND, including the NAND U-Boot environment. A/B
+state is stored in `ix2-env.txt` on the USB drive and handled by U-Boot
+`env import` / `env export` and by the Linux init/upgrade scripts.
+
+For a one-shot self-install triggered from the kernel command line, add
+`ix2.install=/dev/sdb` (or `ix2.install=auto`) to `bootargs`; optional
+`ix2.install.source=http://...` overrides the image URL and
+`ix2.install.noreboot` keeps the shell instead of rebooting. For example from
+the U-Boot prompt (in-memory only, not saved to NAND):
+
+```text
+setenv ix2_skip_usb 1
+setenv bootargs console=ttyS0,115200n8 ix2.install=auto
+run bootcmd
+```
+
+`S90ix2-install` performs the install and reboots into the USB image.
+
+Boot selection:
+
+- The network `boot.scr.uimg` tries the USB `boot.scr.uimg` first, then falls
+  back to TFTP booting `image.itb`.
+- With no network, the existing NAND `bootcmd` fallback
+  `bootflow scan -lb` finds the USB partition's `/boot.scr.uimg`.
+- The USB boot script reads `ix2-env.txt`, decrements the attempt counter of
+  the selected slot (saved back to `ix2-env.txt` on USB), loads
+  `image-a.itb` / `image-b.itb`, and passes `ix2.boot=usb ix2.slot=A|B` in
+  `bootargs`. A slot has 3 attempts before U-Boot falls back to the other
+  slot (including on FIT/load failure in the same boot). `S25ix2-slot` resets
+  the booted slot's counter to 3 once Linux starts.
+- `ix2-upgrade` writes the image to the inactive slot, updates the USB boot
+  script if needed, and sets `BOOT_ORDER` to try the new slot first while
+  preserving the old slot as fallback.
+
+The same image can still be booted manually from a USB/ext2/FAT device:
 
 ```text
 usb start
@@ -127,6 +185,8 @@ once `image.itb` is on an ext2/ext4 partition.
   `ubiformat`, `ubiattach`, `ubimkvol`, `ubinize`, `mkfs.ubifs`
 - **Bootloader environment:** `fw_printenv` / `fw_setenv` configured for the
   redundant NAND environment partitions via `/etc/fw_env.config`
+- **USB A/B install/upgrade:** `ix2-install`, `ix2-upgrade`, USB boot script
+  embedded in the initramfs, persistent SSH host keys in `/data/dropbear`
 - **Network:** `iperf3`, `ethtool`, `ip`, `tcpdump`, DHCP via `udhcpc`
   on `eth1` (the physical GE1 port, `ethernet-controller@76000`;
   `eth0` is the unused forced fixed-link GE0 controller)

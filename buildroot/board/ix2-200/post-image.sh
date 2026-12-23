@@ -36,8 +36,11 @@ MKIMAGE="$MKIMAGE" "$BOARD_DIR/make-fit.sh" \
 "$MKIMAGE" -A arm -O linux -T script -C none -n "ix2-200 boot script" \
 	-d "$BOARD_DIR/boot.cmd" "$OUT_DIR/boot.scr.uimg"
 
+"$MKIMAGE" -A arm -O linux -T script -C none -n "ix2-200 USB A/B boot script" \
+	-d "$BOARD_DIR/usb-boot.cmd" "$OUT_DIR/usb-boot.scr.uimg"
+
 (
 	cd "$OUT_DIR"
-	sha256sum image.itb boot.scr.uimg > SHA256SUMS
-	ls -lh image.itb boot.scr.uimg SHA256SUMS
+	sha256sum image.itb boot.scr.uimg usb-boot.scr.uimg > SHA256SUMS
+	ls -lh image.itb boot.scr.uimg usb-boot.scr.uimg SHA256SUMS
 )

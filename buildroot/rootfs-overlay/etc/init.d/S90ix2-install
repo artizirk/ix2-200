@@ -1,0 +1,75 @@
+#!/bin/sh
+#
+# Optional self-install triggered from the kernel command line:
+#   ix2.install[=auto|/dev/sdX]
+#   ix2.install.source=http://...   (optional image URL override)
+#   ix2.install.noreboot            (do not reboot after success)
+#
+
+case "$1" in
+start)
+	;;
+*)
+	exit 0
+	;;
+esac
+
+DO_INSTALL=0
+DEVICE=""
+SOURCE=""
+NOREB=0
+
+for arg in $(cat /proc/cmdline); do
+	case "$arg" in
+	ix2.install)
+		DO_INSTALL=1
+		;;
+	ix2.install=*)
+		val="${arg#ix2.install=}"
+		case "$val" in
+		0|no|false)
+			DO_INSTALL=0
+			;;
+		auto|1|yes)
+			DO_INSTALL=1
+			;;
+		/*)
+			DO_INSTALL=1
+			DEVICE="$val"
+			;;
+		esac
+		;;
+	ix2.install.source=*)
+		SOURCE="${arg#ix2.install.source=}"
+		;;
+	ix2.install.noreboot)
+		NOREB=1
+		;;
+	esac
+done
+
+[ "$DO_INSTALL" = 1 ] || exit 0
+
+echo "ix2-200 self-install requested"
+
+# S40network may still be waiting for the DHCP lease.
+waited=0
+while [ -z "$(ip route show default 2>/dev/null)" ] && [ "$waited" -lt 20 ]; do
+	sleep 1
+	waited=$((waited + 1))
+done
+set --
+[ -n "$DEVICE" ] && set -- "$@" --device "$DEVICE"
+[ -n "$SOURCE" ] && set -- "$@" --source "$SOURCE"
+
+if /usr/sbin/ix2-install --yes "$@"; then
+	echo "ix2-200 self-install complete"
+	if [ "$NOREB" != 1 ]; then
+		echo "Rebooting in 3 seconds to boot from USB..."
+		sleep 3
+		reboot
+	fi
+else
+	echo "ix2-200 self-install failed; continuing boot"
+fi
+exit 0

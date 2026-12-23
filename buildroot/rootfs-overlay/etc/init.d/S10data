@@ -1,0 +1,61 @@
+#!/bin/sh
+#
+# Mount the persistent UBI/UBIFS data volume on NAND and keep the Dropbear
+# SSH host keys there so they survive reboots and image upgrades.
+#
+
+DATA_DIR="/data"
+MTD_DEV="/dev/mtd4"
+UBI_VOL="ubi0:data"
+
+start() {
+	mkdir -p "$DATA_DIR"
+	if mountpoint -q "$DATA_DIR"; then
+		return 0
+	fi
+
+	if [ ! -d /sys/class/ubi/ubi0 ]; then
+		ubiattach -p "$MTD_DEV" >/dev/null 2>&1 || true
+	fi
+
+	if mount -t ubifs "$UBI_VOL" "$DATA_DIR"; then
+		echo "Mounted $UBI_VOL on $DATA_DIR"
+		chmod 0755 "$DATA_DIR"
+
+		mkdir -p "$DATA_DIR/dropbear"
+		chmod 0700 "$DATA_DIR/dropbear"
+
+		# If a previous boot generated keys in the initramfs, keep them.
+		if [ -d /etc/dropbear ] && [ ! -L /etc/dropbear ]; then
+			cp -a /etc/dropbear/. "$DATA_DIR/dropbear/" 2>/dev/null || true
+			rm -rf /etc/dropbear
+		fi
+		rm -f /etc/dropbear
+		ln -s "$DATA_DIR/dropbear" /etc/dropbear
+	else
+		echo "Warning: could not mount $UBI_VOL; SSH host keys will be ephemeral"
+	fi
+}
+
+stop() {
+	if mountpoint -q "$DATA_DIR"; then
+		umount "$DATA_DIR"
+	fi
+}
+
+case "$1" in
+	start)
+		start
+		;;
+	stop)
+		stop
+		;;
+	restart|reload)
+		stop
+		start
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart|reload}"
+		exit 1
+		;;
+esac

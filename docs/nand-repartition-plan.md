@@ -255,8 +255,10 @@ left out for now:
   uses `marvell,orion-wdt`. Enabling/porting it needs a driver patch and
   hardware testing, not just a config toggle.
 - **Native RAUC bootmeth**: `CONFIG_BOOTMETH_RAUC` is MMC-only in this tree and
-  rejects SATA/non-MMC devices. The SATA A/B plan uses a U-Boot environment
-  script following `BOOT_ORDER`/`BOOT_x_LEFT` instead.
+  rejects SATA/non-MMC devices. The USB A/B implementation uses a boot script
+  following `BOOT_ORDER`/`BOOT_x_LEFT` whose state lives in `ix2-env.txt` on
+  the USB filesystem via U-Boot `env import`/`env export`, so it does not modify
+  the NAND environment.
 - **Verified boot**: `CONFIG_FIT_SIGNATURE` is deliberately not enabled; the
   key-management/rotation policy for a static U-Boot must be decided first.
 - **Board DTS/boot-LED automation**: `CONFIG_LED_BOOT` and a `boot-led` DT

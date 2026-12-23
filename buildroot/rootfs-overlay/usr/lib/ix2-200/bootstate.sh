@@ -1,0 +1,123 @@
+#!/bin/sh
+# Shared helpers for the ix2-200 USB A/B boot state.
+#
+# The boot state is a tiny text environment file (ix2-env.txt) on the
+# IX2BOOT FAT partition. U-Boot imports/exports it with env import/export,
+# and Linux updates it from init/upgrade scripts. It is never stored in the
+# NAND U-Boot environment.
+
+IX2_ENV_FILE="ix2-env.txt"
+IX2_ENV_NEW="ix2-env.new"
+
+ix2_find_part() {
+	part="$(blkid -L IX2BOOT 2>/dev/null | head -n 1)"
+	if [ -n "$part" ] && [ -b "$part" ]; then
+		printf '%s\n' "$part"
+		return 0
+	fi
+	return 1
+}
+
+# USB storage is often still being probed when init scripts start.
+ix2_wait_part() {
+	tries="${1:-40}"
+	i=0
+	while [ "$i" -lt "$tries" ]; do
+		if part="$(ix2_find_part)"; then
+			printf '%s\n' "$part"
+			return 0
+		fi
+		sleep 0.25
+		i=$((i + 1))
+	done
+	return 1
+}
+
+ix2_mount_part() {
+	part="$1"
+	mnt="$2"
+	mkdir -p "$mnt"
+	mount -t vfat -o rw,umask=0022 "$part" "$mnt"
+}
+
+ix2_umount() {
+	mnt="$1"
+	[ -n "$mnt" ] || return 0
+	sync
+	umount "$mnt" 2>/dev/null || true
+}
+
+ix2_read_state() {
+	mnt="$1"
+	f="$mnt/$IX2_ENV_FILE"
+	[ -f "$f" ] || f="$mnt/$IX2_ENV_NEW"
+	[ -f "$f" ] || return 1
+
+	content="$(tr -d '\000' < "$f")"
+	BOOT_ORDER="$(printf '%s\n' "$content" | sed -n 's/^BOOT_ORDER=//p' | head -n 1)"
+	BOOT_A_LEFT="$(printf '%s\n' "$content" | sed -n 's/^BOOT_A_LEFT=//p' | head -n 1)"
+	BOOT_B_LEFT="$(printf '%s\n' "$content" | sed -n 's/^BOOT_B_LEFT=//p' | head -n 1)"
+
+	[ -n "$BOOT_ORDER" ] || BOOT_ORDER="A B"
+	[ -n "$BOOT_A_LEFT" ] || BOOT_A_LEFT=3
+	[ -n "$BOOT_B_LEFT" ] || BOOT_B_LEFT=3
+	return 0
+}
+
+ix2_write_state() {
+	mnt="$1"
+	new="$mnt/$IX2_ENV_NEW"
+	final="$mnt/$IX2_ENV_FILE"
+
+	[ -n "$BOOT_ORDER" ] || BOOT_ORDER="A B"
+	[ -n "$BOOT_A_LEFT" ] || BOOT_A_LEFT=3
+	[ -n "$BOOT_B_LEFT" ] || BOOT_B_LEFT=3
+
+	printf 'BOOT_ORDER=%s\nBOOT_A_LEFT=%s\nBOOT_B_LEFT=%s\n' \
+		"$BOOT_ORDER" "$BOOT_A_LEFT" "$BOOT_B_LEFT" > "$new" || return 1
+	sync
+	rm -f "$final" || return 1
+	mv "$new" "$final" || return 1
+	sync
+	return 0
+}
+
+ix2_fetch_image() {
+	src="$1"
+	dst="$2"
+
+	rm -f "$dst" || return 1
+	case "$src" in
+	http://*|https://*|ftp://*)
+		attempt=0
+		while [ "$attempt" -lt 5 ]; do
+			if wget -O "$dst" "$src"; then
+				break
+			fi
+			rm -f "$dst"
+			attempt=$((attempt + 1))
+			[ "$attempt" -lt 5 ] && sleep 2
+		done
+		[ -s "$dst" ] || return 1
+		;;
+	*)
+		[ -f "$src" ] || {
+			echo "error: source file not found: $src" >&2
+			return 1
+		}
+		cp "$src" "$dst" || return 1
+		;;
+	esac
+
+	[ -s "$dst" ] || {
+		echo "error: downloaded image is empty" >&2
+		return 1
+	}
+	magic="$(od -An -tx1 -N4 "$dst" | tr -d ' \n')"
+	if [ "$magic" != "d00dfeed" ]; then
+		echo "error: $src is not a FIT image (magic '$magic')" >&2
+		rm -f "$dst"
+		return 1
+	fi
+	return 0
+}

@@ -97,7 +97,30 @@ altbootcmd=setenv autoload no; if dhcp; then if wget ${scriptaddr} http://ix2-20
   leaves LED control to U-Boot until Linux takes over.
 - The rootfs is a RAM initramfs built by Buildroot. `buildroot/rootfs-overlay/etc/init.d/S45leds`
   sets `status:white:power_led` to `heartbeat` and `status:blue:backup_led` to
-  the `netdev` trigger on `eth1` RX/TX.
+  the `netdev` trigger on `eth0` RX/TX.
+- `/etc/init.d/S10data` attaches the NAND UBI partition (`/dev/mtd4`), mounts
+  the UBIFS volume `ubi0:data` on `/data`, and points `/etc/dropbear` at
+  `/data/dropbear` so SSH host keys persist across reboots and upgrades.
+- Self-install / USB A/B boot is available from the Buildroot image without
+  touching the NAND U-Boot environment:
+  - `ix2-install [-d /dev/sdX]` (defaults to fetching
+    `http://ix2-200.arti.ee/image.itb`) creates a FAT32 `IX2BOOT` partition on
+    the USB drive with `image-a.itb`, `image-b.itb`, `boot.scr.uimg`, and
+    `ix2-env.txt`. `ix2-install -y -d /dev/sdX` is noninteractive; auto-detects
+    a single removable/USB disk when `-d` is omitted.
+  - Add `ix2.install=/dev/sdX` (or `ix2.install=auto`) to the kernel
+    command line (e.g. set in-memory `bootargs` at the U-Boot prompt before
+    `run bootcmd`) for a one-shot self-install + reboot. Optional
+    `ix2.install.source=URL` and `ix2.install.noreboot` are supported.
+  - `ix2-upgrade` writes the image fetched from `ix2-200.arti.ee` to the
+    inactive slot and switches the boot order. A/B state (`BOOT_ORDER`,
+    `BOOT_A_LEFT`, `BOOT_B_LEFT`) lives in `ix2-env.txt` on the USB drive,
+    read/written with U-Boot `env import`/`env export`; the NAND U-Boot env is
+    never modified. U-Boot retries a slot 3 times before falling back, and
+    `S25ix2-slot` marks the booted slot good by resetting its counter to 3.
+  - The network `boot.scr.uimg` tries the installed USB `boot.scr.uimg` first
+    and then TFTP as before; without network, the existing NAND `bootcmd`
+    fallback `bootflow scan -lb` discovers the USB `/boot.scr.uimg`.
 - The 5th HDD/SATA LED is not a `gpio-leds` device. It is driven by `sata_mv`
   through the SoC SATAHC LED configuration register (`0xf108002c`): U-Boot
   leaves it in the reset/inverted state (solid blue), while Linux enables
