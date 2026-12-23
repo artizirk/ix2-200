@@ -1,0 +1,52 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 792  of event 'cpu-clock'
+# Event count (approx.): 7999999920
+#
+# Overhead  Symbol                                    IPC   [IPC Coverage]
+# ........  ........................................  ....................
+#
+    34.72%  [k] cpuidle_enter_state                   -      -            
+     4.17%  [k] feroceon_l2_clean_range               -      -            
+     4.04%  [k] ata_scsi_queuecmd                     -      -            
+     3.28%  [k] txq_reclaim                           -      -            
+     2.90%  [k] __remove_mapping                      -      -            
+     2.90%  [k] memcpy                                -      -            
+     2.78%  [k] mv643xx_eth_xmit                      -      -            
+     2.15%  [k] __filemap_add_folio                   -      -            
+     2.15%  [k] feroceon_range_dma_clean_range        -      -            
+     1.77%  [k] tso_build_hdr                         -      -            
+     1.26%  [k] folio_batch_move_lru                  -      -            
+     1.26%  [k] handle_softirqs                       -      -            
+     1.26%  [k] tcp_ack                               -      -            
+     1.14%  [k] get_page_from_freelist                -      -            
+     1.14%  [k] xas_load                              -      -            
+     1.01%  [k] free_one_page                         -      -            
+     0.88%  [k] dma_unmap_phys                        -      -            
+     0.88%  [k] folios_put_refs                       -      -            
+     0.88%  [k] iomap_readahead                       -      -            
+     0.76%  [k] finish_task_switch                    -      -            
+     0.63%  [k] arch_sync_dma_for_device              -      -            
+     0.63%  [k] filemap_add_folio                     -      -            
+     0.63%  [k] iomap_read_folio_iter                 -      -            
+     0.63%  [k] tcp_write_xmit                        -      -            
+     0.51%  [k] arch_sync_dma_for_cpu                 -      -            
+     0.51%  [k] bvec_try_merge_page                   -      -            
+     0.51%  [k] dma_map_page_attrs                    -      -            
+     0.51%  [k] feroceon_l2_inv_range                 -      -            
+     0.51%  [k] filemap_get_read_batch                -      -            
+     0.51%  [k] inet_gro_receive                      -      -            
+     0.51%  [k] kmem_cache_free                       -      -            
+     0.51%  [k] memset                                -      -            
+     0.51%  [k] skb_release_data                      -      -            
+     0.51%  [k] skb_release_head_state                -      -            
+     0.51%  [k] splice_to_socket                      -      -            
+     0.51%  [k] tcp_v4_rcv                            -      -            
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

@@ -1,0 +1,51 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 793  of event 'cpu-clock'
+# Event count (approx.): 8010100930
+#
+# Overhead  Symbol                                IPC   [IPC Coverage]
+# ........  ....................................  ....................
+#
+    31.40%  [k] cpuidle_enter_state               -      -            
+     4.41%  [k] feroceon_l2_clean_range           -      -            
+     4.04%  [k] ata_scsi_queuecmd                 -      -            
+     3.53%  [k] txq_reclaim                       -      -            
+     3.28%  [k] copy_page                         -      -            
+     2.77%  [k] mv643xx_eth_xmit                  -      -            
+     2.65%  [k] __filemap_add_folio               -      -            
+     2.65%  [k] __remove_mapping                  -      -            
+     2.27%  [k] memcpy                            -      -            
+     1.64%  [k] get_page_from_freelist            -      -            
+     1.26%  [k] feroceon_range_dma_clean_range    -      -            
+     1.26%  [k] free_one_page                     -      -            
+     1.26%  [k] tso_build_hdr                     -      -            
+     1.13%  [k] folio_batch_move_lru              -      -            
+     1.13%  [k] tcp_write_xmit                    -      -            
+     1.01%  [k] dma_direct_map_phys               -      -            
+     1.01%  [k] tcp_ack                           -      -            
+     0.88%  [k] arch_sync_dma_for_device          -      -            
+     0.88%  [k] finish_task_switch                -      -            
+     0.76%  [k] tso_build_data                    -      -            
+     0.63%  [k] filemap_splice_read               -      -            
+     0.63%  [k] folios_put_refs                   -      -            
+     0.63%  [k] handle_softirqs                   -      -            
+     0.63%  [k] iomap_read_folio_iter             -      -            
+     0.63%  [k] memset                            -      -            
+     0.63%  [k] xas_find                          -      -            
+     0.63%  [k] xas_load                          -      -            
+     0.50%  [k] __alloc_frozen_pages_noprof       -      -            
+     0.50%  [k] __tcp_transmit_skb                -      -            
+     0.50%  [k] bvec_try_merge_page               -      -            
+     0.50%  [k] filemap_get_read_batch            -      -            
+     0.50%  [k] iomap_bio_read_folio_range        -      -            
+     0.50%  [k] splice_folio_into_pipe            -      -            
+     0.50%  [k] splice_to_socket                  -      -            
+     0.50%  [k] tcp_rcv_established               -      -            
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

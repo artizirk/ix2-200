@@ -1,0 +1,50 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 793  of event 'cpu-clock'
+# Event count (approx.): 8010100930
+#
+# Overhead  Shared Object      Symbol                                     IPC   [IPC Coverage]
+# ........  .................  .........................................  ....................
+#
+    23.08%  [kernel.kallsyms]  [k] memcpy                                 -      -            
+    20.68%  [kernel.kallsyms]  [k] cpuidle_enter_state                    -      -            
+     4.29%  [kernel.kallsyms]  [k] get_page_from_freelist                 -      -            
+     2.77%  [kernel.kallsyms]  [k] ata_scsi_queuecmd                      -      -            
+     2.14%  [kernel.kallsyms]  [k] dev_gro_receive                        -      -            
+     2.02%  [kernel.kallsyms]  [k] __remove_mapping                       -      -            
+     2.02%  [kernel.kallsyms]  [k] mv643xx_eth_poll                       -      -            
+     1.89%  [kernel.kallsyms]  [k] __filemap_add_folio                    -      -            
+     1.89%  [kernel.kallsyms]  [k] finish_task_switch                     -      -            
+     1.89%  [kernel.kallsyms]  [k] tcp_gro_receive                        -      -            
+     1.64%  [kernel.kallsyms]  [k] feroceon_l2_inv_range                  -      -            
+     1.51%  [kernel.kallsyms]  [k] inet_gro_receive                       -      -            
+     1.39%  [kernel.kallsyms]  [k] copy_folio_from_iter_atomic            -      -            
+     1.26%  [kernel.kallsyms]  [k] filemap_dirty_folio                    -      -            
+     1.01%  [kernel.kallsyms]  [k] __folio_end_writeback                  -      -            
+     1.01%  [kernel.kallsyms]  [k] __folio_start_writeback                -      -            
+     1.01%  [kernel.kallsyms]  [k] splice_to_pipe                         -      -            
+     0.76%  [kernel.kallsyms]  [k] __skb_splice_bits                      -      -            
+     0.76%  [kernel.kallsyms]  [k] __splice_segment                       -      -            
+     0.76%  [kernel.kallsyms]  [k] tcp4_gro_receive                       -      -            
+     0.63%  [kernel.kallsyms]  [k] handle_softirqs                        -      -            
+     0.63%  [kernel.kallsyms]  [k] iter_file_splice_write                 -      -            
+     0.63%  [kernel.kallsyms]  [k] napi_gro_frags                         -      -            
+     0.63%  [kernel.kallsyms]  [k] skb_gro_receive                        -      -            
+     0.50%  [kernel.kallsyms]  [k] __cond_resched                         -      -            
+     0.50%  [kernel.kallsyms]  [k] __schedule                             -      -            
+     0.50%  [kernel.kallsyms]  [k] arch_sync_dma_for_device               -      -            
+     0.50%  [kernel.kallsyms]  [k] flush_dcache_folio                     -      -            
+     0.50%  [kernel.kallsyms]  [k] gro_pull_from_frag0                    -      -            
+     0.50%  [kernel.kallsyms]  [k] iomap_file_buffered_write              -      -            
+     0.50%  [kernel.kallsyms]  [k] list_lru_count_one                     -      -            
+     0.50%  [kernel.kallsyms]  [k] memset                                 -      -            
+     0.50%  [kernel.kallsyms]  [k] shrink_node                            -      -            
+     0.50%  [kernel.kallsyms]  [k] tcp_data_queue                         -      -            
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

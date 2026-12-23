@@ -1,0 +1,25 @@
+# Full restic 1.019 GiB (1043.5 MiB) backup/restore matrix on cleaned-up Linux 7.4.0 #1
+# (image.itb 7.4, XFS v5 /dev/sda1 on WDC WD20EFRX 2 TB 5400 rpm HDD, governor performance,
+# rust-restic-rest release binary, server --no-verify-upload, fresh repo + fresh host restic
+# cache per operation, restore verified with diff -r and 5001-file count).
+# Direct and FOU: medians of 3 timed runs. WireGuard: medians of timed + perf-confirmed runs
+# (buffered 2 runs, direct_io 1 timed run, direct_xor_safe 3 runs).
+# trust_pp_pages=1 only for direct/FOU xor_fast; safe default 0 elsewhere (mandatory WG).
+
+DIRECT:
+  buffered         backup 23.41 s  44.58 MiB/s   restore 13.31 s  78.40 MiB/s   (n=3)
+  direct_io        backup 30.68 s  34.01 MiB/s   restore 12.67 s  82.36 MiB/s   (n=3)
+  direct_xor_safe  backup 31.03 s  33.63 MiB/s   restore 13.08 s  79.78 MiB/s   (n=3)
+  direct_xor_fast  backup 31.33 s  33.31 MiB/s   restore 12.60 s  82.82 MiB/s   (n=3)
+
+FOU (IPIP over UDP, MTU 1472, 10.100.0.2):
+  buffered         backup 24.50 s  42.59 MiB/s   restore 27.46 s  38.00 MiB/s   (n=3)
+  direct_io        backup 31.59 s  33.03 MiB/s   restore 27.25 s  38.29 MiB/s   (n=3)
+  direct_xor_safe  backup 29.46 s  35.42 MiB/s   restore 27.21 s  38.35 MiB/s   (n=3)
+  direct_xor_fast  backup 30.31 s  34.43 MiB/s   restore 27.17 s  38.41 MiB/s   (n=3)
+
+WG:
+  (WireGuard MTU 1420, 10.200.0.2, trust_pp_pages=0):
+  buffered         backup 68.00 s  15.35 MiB/s   restore 68.69 s  15.19 MiB/s   (n=2)
+  direct_io        backup 60.41 s  17.27 MiB/s   restore 67.63 s  15.43 MiB/s   (n=1)
+  direct_xor_safe  backup 61.59 s  16.94 MiB/s   restore 68.02 s  15.34 MiB/s   (n=3)

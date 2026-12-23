@@ -1,0 +1,7 @@
+# Single restic connection (`-o rest.connections=1`) vs default 5, direct GbE,
+# cleaned-up 7.4.0 #1 kernel, XFS v5 on WD20EFRX 2 TB HDD. 2 timed runs each.
+# 5-connection row from logs/tunnels-hdd-results.txt for comparison.
+buffered         1conn backup 30.91s 33.77 MiB/s  restore 16.91s 61.73 MiB/s  | 5conn backup 44.58  restore 78.40
+direct_io        1conn backup 26.10s 39.98 MiB/s  restore 16.65s 62.69 MiB/s  | 5conn backup 34.01  restore 82.36
+direct_xor_safe  1conn backup 21.71s 48.06 MiB/s  restore 16.89s 61.77 MiB/s  | 5conn backup 33.63  restore 79.78
+direct_xor_fast  1conn backup 21.48s 48.58 MiB/s  restore 16.73s 62.38 MiB/s  | 5conn backup 33.31  restore 82.82

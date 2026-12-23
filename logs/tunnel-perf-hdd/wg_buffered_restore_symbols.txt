@@ -1,0 +1,43 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 795  of event 'cpu-clock'
+# Event count (approx.): 8030302950
+#
+# Overhead  Symbol                                    IPC   [IPC Coverage]
+# ........  ........................................  ....................
+#
+    41.38%  [k] chacha_doarm                          -      -            
+     7.80%  [k] poly1305_blocks_arm                   -      -            
+     7.04%  [k] csum_partial_copy_nocheck             -      -            
+     1.64%  [k] feroceon_l2_clean_range               -      -            
+     1.38%  [k] memset                                -      -            
+     1.01%  [k] siphash_3u32                          -      -            
+     0.88%  [k] __dev_queue_xmit                      -      -            
+     0.88%  [k] __local_bh_enable_ip                  -      -            
+     0.75%  [k] __filemap_add_folio                   -      -            
+     0.75%  [k] dev_hard_start_xmit                   -      -            
+     0.75%  [k] ip_finish_output2                     -      -            
+     0.75%  [k] iptunnel_xmit                         -      -            
+     0.75%  [k] skb_segment                           -      -            
+     0.75%  [k] udp_rcv                               -      -            
+     0.63%  [k] finish_task_switch                    -      -            
+     0.63%  [k] tcp_ack                               -      -            
+     0.63%  [k] tcp_gso_segment                       -      -            
+     0.63%  [k] udp_tunnel_xmit_skb                   -      -            
+     0.63%  [k] wg_packet_send_staged_packets         -      -            
+     0.50%  [k] __ip_select_ident                     -      -            
+     0.50%  [k] __remove_mapping                      -      -            
+     0.50%  [k] ata_scsi_queuecmd                     -      -            
+     0.50%  [k] chacha20poly1305_encrypt              -      -            
+     0.50%  [k] encrypt_packet                        -      -            
+     0.50%  [k] handle_softirqs                       -      -            
+     0.50%  [k] kfree                                 -      -            
+     0.50%  [k] memcpy                                -      -            
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

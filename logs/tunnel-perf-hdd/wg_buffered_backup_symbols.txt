@@ -1,0 +1,45 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 795  of event 'cpu-clock'
+# Event count (approx.): 8030302950
+#
+# Overhead  Symbol                                            IPC   [IPC Coverage]
+# ........  ................................................  ....................
+#
+    32.96%  [k] chacha_doarm                                  -      -            
+    17.23%  [k] memcpy                                        -      -            
+     7.55%  [k] poly1305_blocks_arm                           -      -            
+     2.01%  [k] wg_packet_rx_poll                             -      -            
+     1.89%  [k] mv643xx_eth_poll                              -      -            
+     1.38%  [k] __skb_splice_bits                             -      -            
+     1.13%  [k] feroceon_l2_inv_range                         -      -            
+     1.13%  [k] finish_task_switch                            -      -            
+     1.13%  [k] inet_gro_receive                              -      -            
+     1.01%  [k] lookup                                        -      -            
+     1.01%  [k] memset                                        -      -            
+     0.88%  [k] __udp4_lib_lookup                             -      -            
+     0.88%  [k] ata_scsi_queuecmd                             -      -            
+     0.88%  [k] chacha20poly1305_decrypt                      -      -            
+     0.88%  [k] decrypt_packet                                -      -            
+     0.88%  [k] dev_gro_receive                               -      -            
+     0.88%  [k] tcp_gro_receive                               -      -            
+     0.88%  [k] wg_packet_receive                             -      -            
+     0.75%  [k] kmalloc_reserve                               -      -            
+     0.63%  [k] __filemap_add_folio                           -      -            
+     0.63%  [k] __local_bh_enable_ip                          -      -            
+     0.63%  [k] __pskb_pull_tail                              -      -            
+     0.63%  [k] __splice_segment                              -      -            
+     0.63%  [k] ip_list_rcv_finish                            -      -            
+     0.63%  [k] napi_gro_frags                                -      -            
+     0.50%  [k] __remove_mapping                              -      -            
+     0.50%  [k] get_page_from_freelist                        -      -            
+     0.50%  [k] pskb_expand_head                              -      -            
+     0.50%  [k] rxq_refill                                    -      -            
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

@@ -12,6 +12,7 @@ pub struct Config {
     pub direct_xor: bool,
     pub direct_align: usize,
     pub direct_prealloc: bool,
+    pub direct_syncfs: bool,
 }
 
 #[derive(Clone, Copy)]

@@ -1,0 +1,50 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 795  of event 'cpu-clock'
+# Event count (approx.): 8030302950
+#
+# Overhead  Symbol                                    IPC   [IPC Coverage]
+# ........  ........................................  ....................
+#
+    39.37%  [k] chacha_doarm                          -      -            
+     7.42%  [k] poly1305_blocks_arm                   -      -            
+     7.04%  [k] csum_partial_copy_nocheck             -      -            
+     1.76%  [k] feroceon_l2_clean_range               -      -            
+     1.26%  [k] __remove_mapping                      -      -            
+     1.26%  [k] siphash_3u32                          -      -            
+     1.13%  [k] kfree                                 -      -            
+     1.01%  [k] __dev_queue_xmit                      -      -            
+     1.01%  [k] ata_scsi_queuecmd                     -      -            
+     1.01%  [k] skb_segment                           -      -            
+     1.01%  [k] tcp_ack                               -      -            
+     0.88%  [k] ip_finish_output2                     -      -            
+     0.75%  [k] get_page_from_freelist                -      -            
+     0.75%  [k] memcpy                                -      -            
+     0.75%  [k] memset                                -      -            
+     0.75%  [k] mv643xx_eth_xmit                      -      -            
+     0.75%  [k] skb_copy_and_csum_bits                -      -            
+     0.63%  [k] __local_bh_enable_ip                  -      -            
+     0.63%  [k] encrypt_packet                        -      -            
+     0.63%  [k] ip_send_check                         -      -            
+     0.63%  [k] mv643xx_eth_poll                      -      -            
+     0.63%  [k] skb_release_data                      -      -            
+     0.63%  [k] tcp_write_xmit                        -      -            
+     0.63%  [k] txq_reclaim                           -      -            
+     0.63%  [k] wg_socket_send_skb_to_peer            -      -            
+     0.50%  [k] __copy_skb_header                     -      -            
+     0.50%  [k] __mod_timer                           -      -            
+     0.50%  [k] arch_sync_dma_for_device              -      -            
+     0.50%  [k] finish_task_switch                    -      -            
+     0.50%  [k] inet_gro_receive                      -      -            
+     0.50%  [k] napi_gro_frags                        -      -            
+     0.50%  [k] send4                                 -      -            
+     0.50%  [k] skb_cow_data                          -      -            
+     0.50%  [k] udp_tunnel_xmit_skb                   -      -            
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

@@ -1491,6 +1491,181 @@ Interpretation:
   ~10–15% `memcpy` on RX). `xor_dio` removes the page-cache/splice overhead on
   backup so the remaining limit is crypto + network stack.
 
+### Cleaned-up 7.4.0 kernel + spinning HDD: FOU and WireGuard restic benchmarks
+
+Re-ran the same full restic workflow on the cleaned-up Buildroot-built
+`7.4.0 #1` kernel (`image.itb`, local `linux` ix2-200 branch at
+`29ef590ac7a5`; XFS/CIFS/NFS/SMB/CESA-IPsec paths trimmed, `eth0` naming) and
+on a spinning disk instead of the SSD:
+
+- Disk: **WDC WD20EFRX-68EUZN0 (WD Red 2 TB, 5400 rpm, `rotational=1`)** on
+  SATA II at 3.0 Gbit/s; `/dev/sda1` is **XFS v5** (`crc=1`, `reflink=1`,
+  `rmapbt=1`, `bigtime=1`, 4 KiB blocks, label `DATA`), mounted `/mnt/hdd`;
+  repository at `/mnt/hdd/repo`.
+- Kernel module `xor_dio.ko` was rebuilt against
+  `buildroot/output/build/linux-ix2-200` (vermagic `7.4.0`), same
+  `rust-restic-rest` release/profiling binaries, governor `performance`.
+- Same dataset (1.019 GiB / 1043.5 MiB), fresh repo + fresh host restic cache
+  per operation, `--no-verify-upload`, fresh restore target, every restore
+  verified with `diff -r` and the 5,001-file count. 3 timed runs for direct/FOU;
+  WireGuard values combine timed runs and the profiled confirmation runs.
+
+Raw tunnel reference (`iperf3 -P 1 -t 10`, `ping -c 5`; previous SSD `#10`
+values in parentheses):
+
+| Path | Encap / MTU | RX host → board | TX board → host | Ping min/avg RTT |
+|---|---|---:|---:|---:|
+| Direct GbE | none / 1500 | **932.0 Mbit/s** (932.4) | **941.1 Mbit/s** (941.1) | 0.110 / 0.196 ms |
+| FOU | IPIP/UDP 28 B / 1472 | **802.5 Mbit/s** (782.3) | **424.5 Mbit/s** (414.0) | 0.181 / 0.307 ms |
+| WireGuard | ChaCha20-Poly1305 / 1420 | **160.6 Mbit/s** (158.9) | **134.5 Mbit/s** (132.4) | 0.283 / 0.478 ms |
+
+The cleaned config/rename costs no tunnel throughput; FOU RX and WireGuard RX
+are slightly higher than the previous `#10` kernel.
+
+Restic full matrix on the spinning XFS HDD (medians):
+
+| Path | Upload mode | `trust_pp_pages` | Backup | Backup rate | Restore | Restore rate |
+|---|---|---:|---:|---:|---:|---:|
+| Direct GbE | buffered splice | 0 | 23.41 s | **44.58 MiB/s** | 13.31 s | **78.40 MiB/s** |
+| Direct GbE | `--direct-io` | 0 | 30.68 s | **34.01 MiB/s** | 12.67 s | **82.36 MiB/s** |
+| Direct GbE | `--direct-xor` safe | 0 | 31.03 s | **33.63 MiB/s** | 13.08 s | **79.78 MiB/s** |
+| Direct GbE | `--direct-xor` fast | 1 | 31.33 s | **33.31 MiB/s** | 12.60 s | **82.82 MiB/s** |
+| FOU | buffered splice | 0 | 24.50 s | **42.59 MiB/s** | 27.46 s | **38.00 MiB/s** |
+| FOU | `--direct-io` | 0 | 31.59 s | **33.03 MiB/s** | 27.25 s | **38.29 MiB/s** |
+| FOU | `--direct-xor` safe | 0 | 29.46 s | **35.42 MiB/s** | 27.21 s | **38.35 MiB/s** |
+| FOU | `--direct-xor` fast | 1 | 30.31 s | **34.43 MiB/s** | 27.17 s | **38.41 MiB/s** |
+| **WireGuard** | buffered splice | 0 | 68.00 s | **15.35 MiB/s** | 68.69 s | **15.19 MiB/s** |
+| **WireGuard** | `--direct-io` | 0 | 60.41 s | **17.27 MiB/s** | 67.63 s | **15.43 MiB/s** |
+| **WireGuard** | `--direct-xor` safe | 0 | 61.59 s | **16.94 MiB/s** | 68.02 s | **15.34 MiB/s** |
+
+Observations: SSD vs spinning HDD:
+
+- **The HDD is now the direct/FOU backup limit, and it reverses the upload-mode
+  ranking.** On the SSD `--direct-xor` was ~2× buffered splice (90.5 vs
+  49.95 MiB/s direct; 74.65 vs 45.17 MiB/s FOU). On the WD Red HDD the buffered
+  page-cache path is fastest (44.58 MiB/s direct, 42.59 MiB/s FOU), while
+  `--direct-io` and `--direct-xor` drop to ~33–35 MiB/s. With 5 concurrent
+  restic connections, 512 KiB/1 MiB `O_DIRECT` writes interleave across WIP pack
+  files plus per-file `fsync()`/barrier on a 5400 rpm disk, causing seek/barrier
+  stalls; the buffered path absorbs writes in page cache and XFS writeback
+  coalesces them. `trust_pp_pages=1` again gives no gain on HDD (~±2% noise).
+- **Direct restore drops from ~98 to ~78–83 MiB/s** on the HDD (CPU ~47–53%
+  idle), matching the disk's sequential/restic blob-read rate rather than the
+  network or server CPU.
+- **FOU restore (~38 MiB/s) and WireGuard backup/restore (~15–17.3 MiB/s) are
+  unchanged** from the SSD run: both tunnels saturate the ARMv5 core
+  (software-encap GSO/checksums for FOU TX, ChaCha20-Poly1305 for WireGuard),
+  so the 2 TB HDD feeds them easily. WireGuard buffered backup/restore are
+  ~15.3/15.2 MiB/s; `--direct-io` 17.3/15.4; `--direct-xor` 16.9/15.3.
+- New clean kernel config (`eth0`, XFS built-in, unused IPsec/CESA/NFS/SMB
+  removed) preserves all previous tunnel/network numbers and crypto profiles.
+
+#### Single restic connection vs 5 parallel (`-o rest.connections=1`, direct GbE)
+
+Tested on the same HDD/XFS setup with 2 runs per mode (raw log:
+`logs/tunnels-hdd-conn1-results.txt`):
+
+| Upload mode | 1-conn backup | 5-conn backup | 1-conn restore | 5-conn restore |
+|---|---:|---:|---:|---:|
+| buffered splice | 33.77 MiB/s | **44.58 MiB/s** | 61.73 MiB/s | **78.40 MiB/s** |
+| `--direct-io` | **39.98 MiB/s** | 34.01 MiB/s | 62.69 MiB/s | **82.36 MiB/s** |
+| `--direct-xor` safe | **48.06 MiB/s** | 33.63 MiB/s | 61.77 MiB/s | **79.78 MiB/s** |
+| `--direct-xor` fast | **48.58 MiB/s** | 33.31 MiB/s | 62.38 MiB/s | **82.82 MiB/s** |
+
+A single connection is faster **for backup only with O_DIRECT/XOR on the
+spinning HDD**: `--direct-xor` rises from ~33.6 to ~48 MiB/s (+43%) and
+`--direct-io` from ~34 to ~40 MiB/s (+18%), because serializing the pack writes
+eliminates HDD seeks between the 5 concurrent WIP files. Buffered backup is
+still faster with 5 connections (page cache/writeback batching), and restore is
+always faster with 5 connections (~62 vs ~80–83 MiB/s) because multiple
+connections hide per-blob HTTP/HDD latency and increase read queue depth.
+Use `-o rest.connections=1` only for `--direct-xor`/`--direct-io` **backup** on
+this HDD; keep the default 5 for buffered uploads and restores.
+
+#### XFS I/O during backup and `--direct-syncfs` optimization
+
+Instrumented one 1.019 GiB backup with `/proc/fs/xfs/stat` and
+`/sys/block/sda/stat` deltas (details/raw stats in
+`logs/xfs-hdd-io-probe.txt` and `logs/xfs-hdd-sync-optimization.txt`):
+
+- Restic uploads **62 data pack files** (~1.095 GB total with headers) for the
+  1 GiB dataset. On the HDD this is ~2,140,000 512-byte write sectors.
+- Per pack, the server creates a temp file `O_DIRECT`, optionally
+  `fallocate()`s it, writes it with 512 KiB async XOR/O_DIRECT writes, then
+  `fsync(file)`, `rename()`, and `fsync(parent dir)`. `file.set_len()` handles
+  the final unaligned tail.
+- `--direct-prealoc` cuts XFS extent metadata dramatically:
+  `extent_alloc` allocated extents 2156 → 66 (~1/file), `blk_map` writes
+  4314 → 2325, `trans` 10895 → 6865, `log` blocks 5072 → 3448, `rmapbt` ops
+  48930 → 17781. End-to-end gain was hidden on the HDD because disk barriers
+  and seeks dominate (CPU is mostly idle in the profile).
+- **The dominant XFS cost is log barriers:** each `fsync` triggers an XFS log
+  write using `REQ_PREFLUSH | REQ_FUA`, which produces **2 ATA cache-flush
+  requests** per log write. With 2 fsyncs per pack (file + dir), the backup
+  issues **~244–264 flush requests** for 62 files. On 5 connections,
+  `flush_ticks` alone reached ~19.7 s of a 29.8 s backup (and 4.1 s of a 20.8 s
+  single-connection backup); five concurrent flushes also wait far longer
+  (avg ~75 ms vs ~17 ms).
+- **HDD seeks from 5 concurrent direct streams:** `write_ticks` was 123 s
+  (sum of request service times) and `io_ticks` 28.4 s on 5 connections vs
+  14–17 s / 15.5 s on one connection, for the same 1.095 GB. This is why
+  5-conn direct-XOR is ~34 MiB/s while 1-conn is ~47–50 MiB/s.
+
+Measured optimizations (direct GbE, HDD, `--direct-xor --direct-prealoc`):
+
+| Configuration | 5-conn backup | 1-conn backup | Flush I/Os (5-conn) |
+|---|---:|---:|---:|
+| Baseline (`fsync(file)` + `fsync(dir)`) | 33.4–35.0 MiB/s | 46.8–50.2 MiB/s | 244–258 |
+| `staging_kb=1024` / `2048` | 32.3 / 34.1 MiB/s | 51.1 / 50.6 MiB/s | 261 / 247 |
+| scheduler `bfq` / `none` / `mq-deadline` | 35.0 / 34.4 / 33.4 MiB/s | — | 253 / 244 / 258 |
+| **`--direct-syncfs`** (one `syncfs` after rename) | **41.5–44.0 MiB/s** | **53.3–55.1 MiB/s** | **~131** |
+| skip all file+dir sync (unsafe upper bound) | 62.7 MiB/s | 67.1 MiB/s | 7–9 |
+
+- Added **`--direct-syncfs`** (now **on by default**, with
+  `--no-direct-syncfs` to restore the old behavior) and made
+  **`--direct-prealoc`** on by default (`--no-direct-prealoc` to disable):
+  for O_DIRECT uploads it skips the separate `fsync(file)` + `fsync(dir)` pair
+  and performs one `syncfs(repo_root)` after `rename()`. On XFS this writes one
+  log record with PREFLUSH/FUA, halving the flush barrier count while keeping
+  the file data, inode metadata, and directory entry durable before the HTTP
+  200 (verified by a full backup + restore + `diff -r` / 5,001-file check at
+  both 5 and 1 connections). `--no-direct-syncfs` is available because
+  `syncfs` flushes the whole filesystem and may be undesirable on a shared FS.
+- `staging_kb=1024` gives a small/noisy ~9% single-connection gain, no 5-conn
+  gain; scheduler choice and prealloc are not the bottleneck. Group-commit
+  experiments with `rest.connections=5` only reduced flushes to ~111–131
+  because restic's five connections dephase; lockstep batches would stall the
+  fastest connections. Keeping 5-connection durability near the skip-both
+  upper bound would require deferring data-blob syncs until an index/snapshot
+  barrier (a protocol semantics change), not recommended as a default.
+
+#### Perf profiles (cleaned kernel + HDD, 8 s window, 0 lost samples)
+
+Profiles taken with `perf record -e cpu-clock -a -F 99 -- sleep 8` starting
+~1 s into each operation with the unstripped `rest-prof` binary; raw reports in
+`logs/tunnel-perf-hdd/`, summary in `logs/tunnels-hdd-perf-summary.txt`:
+
+| Path / operation / mode | CPU busy | Top exclusive symbols (% of all CPU samples) |
+|---|---:|---|
+| Direct backup, buffered | ~79% (swapper 21.2%) | `cpuidle_enter_state` 20.7 (idle), `memcpy` 23.1, `get_page_from_freelist` 4.3, `ata_scsi_queuecmd` 2.8, `dev_gro_receive` 2.1, `__remove_mapping` 2.0, `mv643xx_eth_poll` 2.0, `__filemap_add_folio` 1.9, `tcp_gro_receive` 1.9, `feroceon_l2_inv_range` 1.6; 5× `iou-wrk` ~62%, kworker/writeback ~8%, `kswapd0` 3.5%, `rest-prof` 3.0% |
+| Direct backup, `--direct-xor` fast | ~31% (swapper 68.8%) | `cpuidle_enter_state` 64.9 (idle), `mv_xor_memcpy_batch` 4.0, `ata_scsi_queuecmd` 2.3, `mv643xx_eth_poll` 1.6, `feroceon_l2_inv_range` 1.5, `dev_gro_receive` 1.4, `xor_dio_splice_write` 1.3, `inet_gro_receive` 1.1, `feroceon_l2_clean_range` 1.0; `rest-prof` 25.1% |
+| Direct restore (buf/xor) | ~47–53% (swapper 47–53%) | `cpuidle_enter_state` 31.4–34.7 (idle), `feroceon_l2_clean_range` 4.2–4.4, `ata_scsi_queuecmd` 4.0, `txq_reclaim` 3.3–3.5, `copy_page` 3.3 (buf), `mv643xx_eth_xmit` 2.8, `__filemap_add_folio` 2.2–2.6, `__remove_mapping` 2.7–2.9, `memcpy` 2.3–2.9; 5× `iou-wrk` ~32%, `rest-prof` ~13% |
+| FOU backup, buffered | ~86% (swapper 14.1%) | `cpuidle_enter_state` 13.9 (idle), `memcpy` 25.1, `inet_gro_receive` 3.6, `ata_scsi_queuecmd` 3.3, `feroceon_l2_inv_range` 2.9, `mv643xx_eth_poll` 2.1, `__filemap_add_folio` 2.0, `filemap_dirty_folio` 1.8, `tcp_gro_receive` 1.6, `dev_gro_receive` 1.5, `get_page_from_freelist` 1.5, `iomap_write_begin` 1.3, `__udp4_lib_lookup` 1.0; 5× `iou-wrk` ~63%, kworker/`kswapd0` ~10%, `rest-prof` 3.8% |
+| FOU backup, `--direct-xor` fast | ~43% (swapper 56.7%) | `cpuidle_enter_state` 53.5 (idle), `mv_xor_memcpy_batch` 2.7, `ata_scsi_queuecmd` 2.3, `inet_gro_receive` 2.2, `csum_partial` 1.9, `feroceon_l2_inv_range` 1.5, `mv_chan_slot_cleanup` 1.5, `dev_gro_receive` 1.3, `mv643xx_eth_poll` 1.3, `tcp_gro_receive` 1.3, `xor_dio_splice_write` 0.9, `fou_gro_receive` 0.5; `rest-prof` 34.7% |
+| FOU restore (buf/xor) | ~100% | `memcpy` 17.7–21.7, `csum_partial` 12.2–13.5, `skb_segment` 2.8–3.2, `feroceon_l2_clean_range` 2.4, `handle_softirqs` 2.0–2.3, `txq_reclaim` 1.8 (buf), `mv643xx_eth_xmit` 1.6 (buf), `ip_send_check` 1.5 (buf), `tcp_gso_segment` 1.4–1.6, `inet_gso_segment` 1.1–1.5, `skb_copy_bits` 1.5 (xor), `kfree` 1.3–1.8; 5× `iou-wrk` ~93–96%, `rest-prof` ~4–4.3% |
+| WireGuard backup, buffered | ~100% | `chacha_doarm` 33.0, `memcpy` 17.2, `poly1305_blocks_arm` 7.6, `wg_packet_rx_poll` 2.0, `mv643xx_eth_poll` 1.9, `__skb_splice_bits` 1.4, `feroceon_l2_inv_range` 1.1, `inet_gro_receive` 1.1, `lookup` 1.0, `memset` 1.0; 5× `iou-wrk` ~78%, `ksoftirqd/0` 7.7%, kworker/xfs/`kswapd` ~10%, `rest-prof` 3.7% |
+| WireGuard backup, `--direct-xor` safe | ~98% (swapper 2.0%) | `chacha_doarm` 35.1, `poly1305_blocks_arm` 11.0, `memcpy` 9.6, `__skb_splice_bits` 2.0, `dev_gro_receive` 2.0, `decrypt_packet` 1.8, `inet_gro_receive` 1.5, `tcp_gro_receive` 1.4, `cpuidle_enter_state` 1.3, `memset` 1.1; `rest-prof` 87.4%, `ksoftirqd/0` 6.1%, kworker/dio 3.0% |
+| WireGuard restore (buf/xor) | ~100% | `chacha_doarm` 39.4–41.4, `poly1305_blocks_arm` 7.4–7.8, `csum_partial_copy_nocheck` 7.0, `feroceon_l2_clean_range` 1.6–1.8, `memset` 1.4, `siphash_3u32` 1.0–1.3, wg/ip/udp TX ~1–2 each; 5× `iou-wrk` ~95–98%, `rest-prof` 1.9–2.3% |
+
+Interpretation on HDD: the direct and FOU `--direct-xor` backup profiles now
+spend most time in `cpuidle_enter_state` (64.9% direct, 53.5% FOU) and the
+process is only ~31–43% CPU busy: the 5400 rpm disk + per-pack fsync, not the
+CPU or `xor_dio`, is the ceiling. The buffered path stays busier because page
+cache/splice workers and XFS writeback are active, and reaches higher HDD
+throughput via better write batching. FOU restore and WireGuard remain
+CPU-saturated with the same GSO/checksum and ChaCha20-Poly1305 hotspots as on
+the SSD; the HDD is irrelevant at those rates.
+
 ### Applied configuration changes
 
 - `buildroot/board/ix2-200/linux.fragment`:

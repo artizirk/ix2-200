@@ -1,0 +1,52 @@
+Perf profiles: perf record -e cpu-clock -a -F 99 -- sleep 8 (window starts ~1 s
+into each operation), cleaned-up Linux 7.4.0 #1 (image.itb 7.4), XFS v5 on WDC
+WD20EFRX 2 TB HDD, rust-restic-rest profiling binary.
+Raw reports/data: logs/tunnel-perf-hdd/ and /tmp/opencode/perf_tunnels_hdd/.
+
+Path / op / mode           Top symbols (exclusive % of all CPU samples)
+-------------------------------------------------------------------------------
+direct backup buffered     cpuidle 20.7 (idle), memcpy 23.1, get_page_from_freelist 4.3,
+                           ata_scsi_queuecmd 2.8, dev_gro 2.1, __remove_mapping 2.0,
+                           mv643xx_eth_poll 2.0, __filemap_add_folio 1.9, tcp_gro 1.9,
+                           feroceon_l2_inv_range 1.6, copy_folio_from_iter_atomic 1.4;
+                           swapper 21.2%, 5x iou-wrk ~62%, kworker/writeback ~8%,
+                           kswapd0 3.5%, rest-prof 3.0%
+direct backup xor_fast     cpuidle 64.9 (idle), mv_xor_memcpy_batch 4.0, ata_scsi_queuecmd 2.3,
+                           mv643xx_eth_poll 1.6, feroceon_l2_inv_range 1.5, dev_gro 1.4,
+                           xor_dio_splice_write 1.3, inet_gro 1.1, feroceon_l2_clean_range 1.0;
+                           swapper 68.8%, rest-prof 25.1%, kworker/ata/ksoftirqd ~5%
+direct restore (buf/xor)   cpuidle 31.4-34.7 (idle), feroceon_l2_clean_range 4.2-4.4,
+                           ata_scsi_queuecmd 4.0, txq_reclaim 3.3-3.5, copy_page 3.3 (buf),
+                           mv643xx_eth_xmit 2.8, __filemap_add_folio 2.2-2.6,
+                           __remove_mapping 2.7-2.9, memcpy 2.3-2.9;
+                           swapper 47.0-52.9%, 5x iou-wrk ~32%, rest-prof ~13%
+FOU backup buffered        cpuidle 13.9 (idle), memcpy 25.1, inet_gro 3.6, ata_scsi_queuecmd 3.3,
+                           feroceon_l2_inv_range 2.9, mv643xx_eth_poll 2.1,
+                           __filemap_add_folio 2.0, filemap_dirty_folio 1.8, tcp_gro 1.6,
+                           dev_gro 1.5, get_page_from_freelist 1.5, iomap_write_begin 1.3,
+                           __udp4_lib_lookup 1.0; swapper 14.1%, 5x iou-wrk ~63%,
+                           kworker/kswapd ~10%, rest-prof 3.8%
+FOU backup xor_fast        cpuidle 53.5 (idle), mv_xor_memcpy_batch 2.7, ata_scsi_queuecmd 2.3,
+                           inet_gro 2.2, csum_partial 1.9, feroceon_l2_inv_range 1.5,
+                           mv_chan_slot_cleanup 1.5, dev_gro 1.3, mv643xx_eth_poll 1.3,
+                           tcp_gro 1.3, xor_dio_splice_write 0.9, fou_gro_receive 0.5;
+                           swapper 56.7%, rest-prof 34.7%, kworker/ata/ksoftirqd ~6%
+FOU restore (buf/xor)      memcpy 17.7-21.7, csum_partial 12.2-13.5, skb_segment 2.8-3.2,
+                           feroceon_l2_clean_range 2.4, handle_softirqs 2.0-2.3,
+                           txq_reclaim 1.8 (buf), mv643xx_eth_xmit 1.6-0.9,
+                           ip_send_check 1.5 (buf), tcp_gso_segment 1.4-1.6,
+                           inet_gso_segment 1.1-1.5, skb_copy_bits 1.5 (xor),
+                           kfree 1.3-1.8, memset 1.4; 5x iou-wrk ~93-96%, rest-prof ~4-4.3%,
+                           ~0% idle
+WG backup buffered         chacha_doarm 33.0, memcpy 17.2, poly1305_blocks_arm 7.6,
+                           wg_packet_rx_poll 2.0, mv643xx_eth_poll 1.9, __skb_splice_bits 1.4,
+                           feroceon_l2_inv_range 1.1, inet_gro 1.1, lookup 1.0, memset 1.0;
+                           5x iou-wrk ~78%, ksoftirqd 7.7%, kworker/xfs/kswapd ~10%, rest-prof 3.7%
+WG backup xor_safe         chacha_doarm 35.1, poly1305_blocks_arm 11.0, memcpy 9.6,
+                           __skb_splice_bits 2.0, dev_gro 2.0, decrypt_packet 1.8,
+                           inet_gro 1.5, tcp_gro 1.4, cpuidle 1.3, memset 1.1;
+                           rest-prof 87.4%, ksoftirqd 6.1%, kworker/dio 3.0%, swapper 2.0%
+WG restore (buf/xor)       chacha_doarm 39.4-41.4, poly1305_blocks_arm 7.4-7.8,
+                           csum_partial_copy_nocheck 7.0, feroceon_l2_clean_range 1.6-1.8,
+                           memset 1.4, siphash_3u32 1.0-1.3, wg/ip/udp TX ~1-2 each;
+                           5x iou-wrk ~95-98%, rest-prof 1.9-2.3%, ~0% idle

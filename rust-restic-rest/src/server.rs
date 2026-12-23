@@ -799,12 +799,15 @@ impl Conn {
             return self.send_response(400, None, b"Bad Request\n", "");
         }
 
-        if let Err(e) = file.sync_all() {
-            let code = e.raw_os_error();
-            if code != Some(libc::EINVAL) && code != Some(libc::ENOTSUP) {
-                drop(file);
-                let _ = fs::remove_file(&tmp_path);
-                return self.body_error_response(&e);
+        let syncfs_upload = direct_upload && cfg.direct_syncfs;
+        if !syncfs_upload {
+            if let Err(e) = file.sync_all() {
+                let code = e.raw_os_error();
+                if code != Some(libc::EINVAL) && code != Some(libc::ENOTSUP) {
+                    drop(file);
+                    let _ = fs::remove_file(&tmp_path);
+                    return self.body_error_response(&e);
+                }
             }
         }
         drop(file);
@@ -814,7 +817,15 @@ impl Conn {
             return self.send_empty(500, "");
         }
 
-        if let Ok(dir) = File::open(parent) {
+        if syncfs_upload {
+            if let Ok(dir) = File::open(&cfg.root) {
+                if unsafe { libc::syncfs(dir.as_raw_fd()) } != 0 {
+                    return self.send_empty(500, "");
+                }
+            } else {
+                return self.send_empty(500, "");
+            }
+        } else if let Ok(dir) = File::open(parent) {
             if let Err(e) = dir.sync_all() {
                 let code = e.raw_os_error();
                 if code != Some(libc::EINVAL)

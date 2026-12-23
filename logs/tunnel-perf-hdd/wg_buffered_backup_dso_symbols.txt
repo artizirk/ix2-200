@@ -1,0 +1,45 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 795  of event 'cpu-clock'
+# Event count (approx.): 8030302950
+#
+# Overhead  Shared Object      Symbol                                            IPC   [IPC Coverage]
+# ........  .................  ................................................  ....................
+#
+    32.96%  [kernel.kallsyms]  [k] chacha_doarm                                  -      -            
+    17.23%  [kernel.kallsyms]  [k] memcpy                                        -      -            
+     7.55%  [kernel.kallsyms]  [k] poly1305_blocks_arm                           -      -            
+     2.01%  [kernel.kallsyms]  [k] wg_packet_rx_poll                             -      -            
+     1.89%  [kernel.kallsyms]  [k] mv643xx_eth_poll                              -      -            
+     1.38%  [kernel.kallsyms]  [k] __skb_splice_bits                             -      -            
+     1.13%  [kernel.kallsyms]  [k] feroceon_l2_inv_range                         -      -            
+     1.13%  [kernel.kallsyms]  [k] finish_task_switch                            -      -            
+     1.13%  [kernel.kallsyms]  [k] inet_gro_receive                              -      -            
+     1.01%  [kernel.kallsyms]  [k] lookup                                        -      -            
+     1.01%  [kernel.kallsyms]  [k] memset                                        -      -            
+     0.88%  [kernel.kallsyms]  [k] __udp4_lib_lookup                             -      -            
+     0.88%  [kernel.kallsyms]  [k] ata_scsi_queuecmd                             -      -            
+     0.88%  [kernel.kallsyms]  [k] chacha20poly1305_decrypt                      -      -            
+     0.88%  [kernel.kallsyms]  [k] decrypt_packet                                -      -            
+     0.88%  [kernel.kallsyms]  [k] dev_gro_receive                               -      -            
+     0.88%  [kernel.kallsyms]  [k] tcp_gro_receive                               -      -            
+     0.88%  [kernel.kallsyms]  [k] wg_packet_receive                             -      -            
+     0.75%  [kernel.kallsyms]  [k] kmalloc_reserve                               -      -            
+     0.63%  [kernel.kallsyms]  [k] __filemap_add_folio                           -      -            
+     0.63%  [kernel.kallsyms]  [k] __local_bh_enable_ip                          -      -            
+     0.63%  [kernel.kallsyms]  [k] __pskb_pull_tail                              -      -            
+     0.63%  [kernel.kallsyms]  [k] __splice_segment                              -      -            
+     0.63%  [kernel.kallsyms]  [k] ip_list_rcv_finish                            -      -            
+     0.63%  [kernel.kallsyms]  [k] napi_gro_frags                                -      -            
+     0.50%  [kernel.kallsyms]  [k] __remove_mapping                              -      -            
+     0.50%  [kernel.kallsyms]  [k] get_page_from_freelist                        -      -            
+     0.50%  [kernel.kallsyms]  [k] pskb_expand_head                              -      -            
+     0.50%  [kernel.kallsyms]  [k] rxq_refill                                    -      -            
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

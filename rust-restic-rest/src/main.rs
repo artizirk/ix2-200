@@ -28,7 +28,10 @@ OPTIONS:\n\
       --direct-io             O_DIRECT temp files for no-verify uploads\n\
       --direct-xor            splice into /dev/xor_dio (XOR DMA O_DIRECT)\n\
       --direct-align N        O_DIRECT write alignment (default 4096)\n\
-      --direct-prealoc        fallocate() temp file before O_DIRECT upload\n\
+      --direct-prealoc        fallocate() temp file before O_DIRECT upload (default: on)\n\
+      --no-direct-prealoc     disable fallocate() before O_DIRECT upload\n\
+      --direct-syncfs         one syncfs() after rename instead of fsync(file)+fsync(dir) for O_DIRECT (default: on)\n\
+      --no-direct-syncfs      use fsync(file)+fsync(dir) for O_DIRECT uploads\n\
   -h, --help                  show this help\n\
   -V, --version               show version",
         VERSION
@@ -45,7 +48,8 @@ fn parse_args() -> (Config, String) {
     let mut direct_io = false;
     let mut direct_xor = false;
     let mut direct_align = 4096usize;
-    let mut direct_prealloc = false;
+    let mut direct_prealloc = true;
+    let mut direct_syncfs = true;
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
@@ -72,6 +76,9 @@ fn parse_args() -> (Config, String) {
             "--direct-io" => direct_io = true,
             "--direct-xor" => direct_xor = true,
             "--direct-prealoc" => direct_prealloc = true,
+            "--no-direct-prealoc" => direct_prealloc = false,
+            "--direct-syncfs" => direct_syncfs = true,
+            "--no-direct-syncfs" => direct_syncfs = false,
             "--direct-align" => {
                 i += 1;
                 if i >= args.len() {
@@ -112,6 +119,7 @@ fn parse_args() -> (Config, String) {
             direct_xor,
             direct_align,
             direct_prealloc,
+            direct_syncfs,
         },
         listen,
     )
@@ -132,7 +140,7 @@ fn main() {
         }
     };
     eprintln!(
-        "rust-restic-rest {} listening on {} path={} zero-copy={} verify-upload={} direct-io={} direct-xor={} align={} prealloc={}",
+        "rust-restic-rest {} listening on {} path={} zero-copy={} verify-upload={} direct-io={} direct-xor={} align={} prealloc={} direct-syncfs={}",
         VERSION,
         listen,
         cfg.root.display(),
@@ -141,7 +149,8 @@ fn main() {
         cfg.direct_io,
         cfg.direct_xor,
         cfg.direct_align,
-        cfg.direct_prealloc
+        cfg.direct_prealloc,
+        cfg.direct_syncfs
     );
 
     for stream in listener.incoming() {

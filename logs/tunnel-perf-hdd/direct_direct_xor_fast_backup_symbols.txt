@@ -1,0 +1,36 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 794  of event 'cpu-clock'
+# Event count (approx.): 8020201940
+#
+# Overhead  Symbol                              IPC   [IPC Coverage]
+# ........  ..................................  ....................
+#
+    64.86%  [k] cpuidle_enter_state             -      -            
+     4.03%  [k] mv_xor_memcpy_batch             -      -            
+     2.27%  [k] ata_scsi_queuecmd               -      -            
+     1.64%  [k] mv643xx_eth_poll                -      -            
+     1.51%  [k] feroceon_l2_inv_range           -      -            
+     1.39%  [k] dev_gro_receive                 -      -            
+     1.26%  [k] xor_dio_splice_write            -      -            
+     1.13%  [k] inet_gro_receive                -      -            
+     1.01%  [k] feroceon_l2_clean_range         -      -            
+     0.88%  [k] __splice_segment                -      -            
+     0.88%  [k] finish_task_switch              -      -            
+     0.88%  [k] splice_to_pipe                  -      -            
+     0.76%  [k] mv_chan_slot_cleanup            -      -            
+     0.76%  [k] skb_gro_receive                 -      -            
+     0.63%  [k] __skb_splice_bits               -      -            
+     0.63%  [k] tcp4_gro_receive                -      -            
+     0.63%  [k] tcp_gro_receive                 -      -            
+     0.50%  [k] feroceon_range_dma_clean_range  -      -            
+     0.50%  [k] memcpy                          -      -            
+     0.50%  [k] mv_xor_add_io_win               -      -            
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

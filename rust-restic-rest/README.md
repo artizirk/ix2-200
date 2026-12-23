@@ -90,7 +90,10 @@ Options:
 | `--direct-io` | `O_DIRECT` temp files for large no-verify uploads |
 | `--direct-xor` | large no-verify uploads via `/dev/xor_dio` XOR DMA splice sink (experimental; see `../xor-dio/`) |
 | `--direct-align N` | O_DIRECT alignment/padding (default 4096, min 512) |
-| `--direct-prealoc` | `fallocate()` temp file before O_DIRECT upload |
+| `--direct-prealoc` | `fallocate()` temp file before O_DIRECT upload (default: on) |
+| `--no-direct-prealoc` | disable `fallocate()` before O_DIRECT upload |
+| `--direct-syncfs` | replace `fsync(file)`+`fsync(dir)` with one `syncfs(repo)` after rename for O_DIRECT uploads (default: on; halves XFS/HDD log-flush barriers) |
+| `--no-direct-syncfs` | use separate `fsync(file)`+`fsync(dir)` for O_DIRECT uploads |
 | `-h`, `--help`, `-V`, `--version` | usage/version |
 
 The server implements the restic REST protocol used by restic 0.20:
@@ -137,8 +140,11 @@ Implementation: the temp file is opened with `O_DIRECT`; body bytes are
 read into a reusable page-aligned 1 MiB buffer and written with
 `pwrite()` in aligned chunks. The final partial block is zero-padded to
 the alignment, written directly, and the file is `ftruncate()`d back to
-the exact `Content-Length`. `--direct-prealoc` optionally reserves the
-padded file size with `fallocate()` first.
+the exact `Content-Length`. By default (`--direct-prealoc`)
+it reserves the padded file size with `fallocate()` first; use
+`--no-direct-prealoc` to disable. For durability, O_DIRECT uploads default to
+one `syncfs(repo)` after `rename()` (`--direct-syncfs`); use
+`--no-direct-syncfs` for separate `fsync(file)` + `fsync(dir)`.
 
 Note: an initial attempt to pipe `IORING_OP_SPLICE` directly from the
 socket pipe into the `O_DIRECT` file returned `EINVAL` because TCP-spliced

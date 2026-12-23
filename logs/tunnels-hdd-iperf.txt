@@ -1,0 +1,6 @@
+iperf path=direct dir=RX_host_to_board ip=192.168.122.101 mbit=932.0 rtt=0.110/0.196/0.348/0.086 ms
+iperf path=direct dir=TX_board_to_host ip=192.168.122.101 mbit=941.1 rtt=0.110/0.196/0.348/0.086 ms
+iperf path=fou dir=RX_host_to_board ip=10.100.0.2 mbit=802.5 rtt=0.181/0.307/0.760/0.226 ms
+iperf path=fou dir=TX_board_to_host ip=10.100.0.2 mbit=424.5 rtt=0.181/0.307/0.760/0.226 ms
+iperf path=wg dir=RX_host_to_board ip=10.200.0.2 mbit=160.6 rtt=0.283/0.478/0.785/0.214 ms
+iperf path=wg dir=TX_board_to_host ip=10.200.0.2 mbit=134.5 rtt=0.283/0.478/0.785/0.214 ms

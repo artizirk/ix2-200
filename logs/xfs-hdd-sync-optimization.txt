@@ -1,0 +1,44 @@
+# XFS I/O + sync optimization probes on cleaned 7.4.0 #1, XFS v5 on WD20EFRX HDD
+# Dataset 1.019 GiB -> 62-63 data pack files, ~1.095 GB written per backup.
+# Disk flush_ios / flush ticks from /sys/block/sda/stat; 2 flush requests per
+# XFS log force (REQ_PREFLUSH + FUA).
+
+Baseline direct-xor --direct-prealoc, 5 conns:
+  backup 29.8-30.5s (34.2-35.0 MiB/s)
+  write_ios=2337 write_sectors=2144136 write_ticks=122891ms io_ticks=28848ms
+  time_in_queue=145340ms flush_ios=252 flush_ticks=19759ms
+  XFS extent_alloc allocx=66 blocks=267432; blk_map write=2325; trans=6865;
+  log writes=125 blocks=3448; rmapbt ops=4329/17781
+Without --direct-prealoc (5 conns):
+  backup 29.7s (35.1 MiB/s); extent_alloc allocx=2156 blocks=267462;
+  blk_map write=4314; trans=10895; log blocks=5072; rmapbt=6414/48930;
+  flush_ios=244 flush_ticks=18394ms. Metadata much higher, speed same:
+  flush/HDD dominates.
+Buffered splice 5 conns:
+  backup 24.7s (42.2 MiB/s); write_ios=639 write_ticks=60576ms io_ticks=18780ms
+  flush_ios=149 flush_ticks=7780ms; extent_alloc allocx=193 blocks=492366
+Single connection direct-xor prealloc:
+  backup 22.3s (46.8 MiB/s); write_ticks=17210ms io_ticks=15532ms
+  flush_ios=264 flush_ticks=4391ms
+Micro: 32x512K O_DIRECT dd no sync; xfs_io fsync file -> flush=2, log write=1 (8 sectors)
+  dir fsync after rename -> flush=2 + log write; second noop fsync/syncfs -> flush 0-1, 0 ticks
+  syncfs root after direct write+rename -> flush=2 + log write (same cost as dir fsync)
+
+Optimization experiments (direct-xor prealloc, cleaned kernel, HDD):
+  baseline 5 conn                       29.8-31.3s  33.4-35.0 MiB/s  flush 247-258
+  staging_kb=1024, 5 conn               32.3s       32.3 MiB/s       flush 261 (no gain)
+  staging_kb=2048, 5 conn               30.6s       34.1 MiB/s       flush 247 (no gain)
+  scheduler bfq                         29.8s       35.0 MiB/s       *slight/noise
+  scheduler none                        30.3s       34.4 MiB/s
+  single conn                           20.8-22.3s  46.8-50.2 MiB/s
+  staging_kb=1024, single conn          20.4s       51.1 MiB/s (+~9% vs 46.8, noisy)
+  skip fsync(file), keep fsync(dir) 5c  23.9s       43.7 MiB/s  flush 133
+  skip fsync(file), keep fsync(dir) 1c  18.9s       55.1 MiB/s  flush 138
+  syncfs after rename (--direct-syncfs) 5c 25.1s    41.5 MiB/s  (group probe 23.7s 44.0) flush ~131
+  syncfs after rename (--direct-syncfs) 1c 19.6s    53.3 MiB/s  (group probe 19.1s 54.6) flush ~138
+  skip both file+dir sync (UNSAFE) 5c   16.7s       62.7 MiB/s  flush 7
+  skip both file+dir sync (UNSAFE) 1c   15.6s       67.1 MiB/s  flush 9
+  group commit syncfs min=5 timeout=20-50ms 5c: 24.1-24.3s 43.0-43.3 MiB/s
+    (restic 5 connections dephase; batch only 1-2 files, no big win)
+Implemented opt-in --direct-syncfs: verified backup+restore with diff/cmp and
+5001-file count at 5 conns (78.44 MiB/s restore) and 1 conn (60.23 MiB/s restore).
