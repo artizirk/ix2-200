@@ -195,6 +195,10 @@ once `image.itb` is on an ext2/ext4 partition.
   `rtc0` at boot (`RTC_HCTOSYS`), and synchronized time is written back to
   `rtc0` by the kernel (`RTC_SYSTOHC`) and the ntpd `-S` RTC hook (and on
   `S50ntpd stop`)
+- **Watchdog:** Kirkwood/Orion hardware watchdog via the Linux `orion_wdt`
+  driver; `S15watchdog` runs BusyBox `watchdog -T 20 -t 5 /dev/watchdog`.
+  U-Boot also starts the watchdog with a 20 s timeout and services it during
+  boot, handing it over to Linux (`CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED`)
 - **Board / hardware debug:** `sensors` (LM63), `i2cdetect`, `i2cdump`,
   `i2cget`, `i2cset`, `gpiodetect`, `gpioinfo`, `gpioset`, `lsusb`,
   `lspci`, `strace`, `lsof`, `dmesg`, `devmem`, debugfs mounted at

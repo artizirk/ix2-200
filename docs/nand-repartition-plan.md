@@ -250,10 +250,11 @@ userspace will update them.
 Remaining U-Boot changes that would require another reflash, intentionally
 left out for now:
 
-- **Watchdog support**: U-Boot's `drivers/watchdog/orion_wdt.c` currently
-  matches only `marvell,armada-380-wdt` and `marvell,armada-xp-wdt`; Kirkwood
-  uses `marvell,orion-wdt`. Enabling/porting it needs a driver patch and
-  hardware testing, not just a config toggle.
+- **Watchdog support**: implemented in the current shipped image — U-Boot's
+  `drivers/watchdog/orion_wdt.c` now supports `marvell,orion-wdt` (Kirkwood),
+  with `CONFIG_WDT=y`, `CONFIG_WDT_ORION=y`, `CONFIG_CMD_WDT=y`, and a 20 s
+  timeout; Linux takes over via `WATCHDOG_HANDLE_BOOT_ENABLED` and
+  `S15watchdog`.
 - **Native RAUC bootmeth**: `CONFIG_BOOTMETH_RAUC` is MMC-only in this tree and
   rejects SATA/non-MMC devices. The USB A/B implementation uses a boot script
   following `BOOT_ORDER`/`BOOT_x_LEFT` whose state lives in `ix2-env.txt` on

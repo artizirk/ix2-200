@@ -1,0 +1,39 @@
+#!/bin/sh
+#
+# Start the hardware watchdog daemon.
+#
+# The Orion/Kirkwood watchdog counter is 32 bits at TCLK (200 MHz here),
+# so the maximum hardware timeout is about 21 seconds. Use a 20 second
+# timeout and reset it every 5 seconds.
+#
+
+WATCHDOG=/sbin/watchdog
+DEV=/dev/watchdog
+
+case "$1" in
+	start)
+		printf "Starting watchdog: "
+		$WATCHDOG -T 20 -t 5 $DEV
+		status=$?
+		if [ "$status" -eq 0 ]; then
+			echo "OK"
+		else
+			echo "FAIL"
+		fi
+		;;
+	stop)
+		printf "Stopping watchdog: "
+		killall -q watchdog 2>/dev/null || true
+		sleep 0.5
+		echo "OK"
+		;;
+	restart|reload)
+		"$0" stop
+		"$0" start
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart|reload}"
+		exit 1
+		;;
+esac
+exit $?

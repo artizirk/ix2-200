@@ -4,19 +4,21 @@
 
 ```text
 firmware/ix2-200-u-boot.kwb
-size:   609024 bytes (0x94b00)
-CRC32:  4e5d9414
-SHA256: e1e073763bead95c18eed6c1660e665b341f73dc01934de34f43a2a2c193b29b
+size:   616704 bytes (0x96900)
+CRC32:  8dbca586
+SHA256: 5be9986fd22e9daaa3861f98180edeb9c7dfe4981b4fd01cb4872e8158624b3c
 ```
 
 Built from the `u-boot` branch `ix2-200` (latest board/feature commit
 `1bb2b942528e`, including the `mvgbe` RX descriptor re-arm fix, lwIP
-bootstage progress markers, 3-stage power-LED boot progress, and the
-NAND/env/field-update configuration).
+bootstage progress markers, 3-stage power-LED boot progress, the
+NAND/env/field-update configuration, and Kirkwood `orion_wdt` watchdog
+support with 20 s timeout servicing).
 
 The embedded banner is `U-Boot 2027.01-rc4-00007-g1bb2b942528e-dirty
-(Dec 23 2026 - 00:19:01 +0200) Iomega StorCenter ix2-200` (dirty due to the
-local `tools/Makefile` `-DOPENSSL_ENGINE_STUBS` host-build workaround).
+(Dec 23 2026 - 23:33:08 +0200) Iomega StorCenter ix2-200` (dirty due to the
+local watchdog changes and `tools/Makefile` `-DOPENSSL_ENGINE_STUBS`
+host-build workaround).
 
 The image is a NAND kwbimage v0 (`blockid 0x8b`, 512-byte NAND pages,
 payload loaded/executed at `0x600000`). Its DDR2 register table matches the
@@ -31,7 +33,7 @@ Before flashing, keep the full NAND data + OOB backups from `backups/`:
 - `backups/ix2-200-nand-oob.bin`
 
 The current U-Boot environment has two 16 KiB copies at `0x100000` and
-`0x104000` (new layout). The current U-Boot image ends at `0x94b00`, so erase
+`0x104000` (new layout). The current U-Boot image ends at `0x96900`, so erase
 `0x0..0xa0000` for a U-Boot update; do not erase past `0x100000`, which would
 hit both environment copies. The old stock environment at `0xa0000` is
 preserved in `backups/ix2-200-uboot-env.txt`.
@@ -66,10 +68,10 @@ This works from either the stock `Marvell>>` prompt or the new
 
 2. Verify the RAM copy:
    ```text
-   crc32 0x02000000 0x94b00
+   crc32 0x02000000 0x96900
    ```
-   Expected CRC32: `4e5d9414`. For rebuilt images substitute the actual size
-   and CRC32; current images are ~`0x94b00` bytes and must be erased/written
+   Expected CRC32: `8dbca586`. For rebuilt images substitute the actual size
+   and CRC32; current images are ~`0x96900` bytes and must be erased/written
    with a size up to `0xa0000`.
 
 3. Erase the bootloader area up to but not including the environment:
@@ -82,15 +84,15 @@ This works from either the stock `Marvell>>` prompt or the new
 
 4. Write the image:
    ```text
-   nand write 0x02000000 0x0 0x94b00
+   nand write 0x02000000 0x0 0x96900
    ```
 
 5. Read the image back and verify it:
    ```text
-   nand read 0x03000000 0x0 0x94b00
-   crc32 0x03000000 0x94b00
+   nand read 0x03000000 0x0 0x96900
+   crc32 0x03000000 0x96900
    ```
-   Expected CRC32: `4e5d9414`.
+   Expected CRC32: `8dbca586`.
 
 6. Reset the board:
    ```text
@@ -102,6 +104,8 @@ This works from either the stock `Marvell>>` prompt or the new
    ```text
    U-Boot 2027.01-rc4-00007-g1bb2b942528e-dirty...
    DRAM:  256 MiB
+   Core:  25 devices, 16 uclasses, devicetree: separate
+   WDT:   Started watchdog-timer@20300 with servicing every 1000ms (20s timeout)
    NAND:  32 MiB
    Loading Environment from NAND... OK
    ix2-200>
@@ -157,3 +161,7 @@ The shipped `firmware/ix2-200-u-boot.kwb` image was tested on the ix2-200 with:
   (`ethernet-controller@76000`; verified 4 MiB download CRC)
 - GPIO, LEDs (power-LED boot progress: 500 ms idle, 100 ms network/TFTP,
   solid on OS handoff, red health LED on error), and `button` scripting
+- Hardware watchdog `watchdog-timer@20300` via `orion_wdt` (`marvell,orion-wdt`):
+  starts automatically with a 20 s timeout, serviced every 1 s by U-Boot's
+  cyclic framework, handed off to Linux (`CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED`)
+  and taken over by `/etc/init.d/S15watchdog`; unserviced Linux reset verified

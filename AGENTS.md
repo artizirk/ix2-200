@@ -20,7 +20,7 @@ the real board over UART/JTAG.
 - Before relay power-off, float FT2232HL channel B
   (`ftdi layout_init 0x0000 0x0000`) and kill stale `openocd`; otherwise the
   adapter back-powers the SoC and prevents a clean POR. See `jtag.md`.
-- U-Boot occupies NAND `0x0..0xa0000` (current image ends around `0x94b00`);
+- U-Boot occupies NAND `0x0..0xa0000` (current image ends around `0x96900`);
   the environment has two 16 KiB copies at `0x100000` and `0x104000`, followed
   by `reserved` at `0x108000` and a `ubi` partition at `0x110000`. When
   updating U-Boot with current images, erase `0x0..0xa0000` (the old
@@ -30,8 +30,9 @@ the real board over UART/JTAG.
   procedure and image checksums are in `FLASHING.md`.
 - `firmware/ix2-200-u-boot.kwb` is the hardware-verified image (includes the
   `mvgbe` RX descriptor race fix, lwIP boot-progress markers, 3-stage power-LED
-  progress, and redundant-env/UBI-capable layout); its recorded SHA256/CRC32
-  must not be replaced casually by a fresh build. Stock
+  progress, Kirkwood `orion_wdt` watchdog support, and redundant-env/UBI-capable
+  layout); its recorded SHA256/CRC32 must not be replaced casually by a fresh
+  build. Stock
   U-Boot only understands DOS/MBR partition tables; the flashed modern U-Boot
   supports GPT and ext2/ext4/FAT as well.
 
@@ -101,6 +102,13 @@ altbootcmd=setenv autoload no; if dhcp; then if wget ${scriptaddr} http://ix2-20
 - `/etc/init.d/S10data` attaches the NAND UBI partition (`/dev/mtd4`), mounts
   the UBIFS volume `ubi0:data` on `/data`, and points `/etc/dropbear` at
   `/data/dropbear` so SSH host keys persist across reboots and upgrades.
+- U-Boot starts the Kirkwood hardware watchdog (`watchdog-timer@20300`,
+  `orion_wdt`, `marvell,orion-wdt`) with a 20 s timeout and services it every
+  1 s via the cyclic framework; Linux keeps it alive during boot
+  (`CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED`) and `/etc/init.d/S15watchdog` runs
+  BusyBox `watchdog -T 20 -t 5 /dev/watchdog` to reset the board on userspace
+  hangs. A hang before Linux marks the USB A/B slot good consumes an attempt,
+  so repeated watchdog resets fall back to the other slot.
 - Self-install / USB A/B boot is available from the Buildroot image without
   touching the NAND U-Boot environment:
   - `ix2-install [-d /dev/sdX]` (defaults to fetching
