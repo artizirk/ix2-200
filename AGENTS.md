@@ -52,6 +52,9 @@ serverip=192.168.122.11
 netmask=255.255.255.0
 scriptaddr=0x01b00000
 bootcmd=if tftpboot ${scriptaddr} boot.scr.uimg; then echo boot.scr.uimg downloaded; source ${scriptaddr}; else echo TFTP boot.scr.uimg download failed; bootflow scan -lb; fi
+button_cmd_0_name=Reset Button
+button_cmd_0=run altbootcmd
+altbootcmd=setenv autoload no; if dhcp; then if wget ${scriptaddr} http://ix2-200.arti.ee/altboot.cmd.uimg; then source ${scriptaddr}; fi; fi
 ```
 
 - The host currently serves `/tmp/opencode/bootroot` (the live copy of
@@ -72,6 +75,21 @@ bootcmd=if tftpboot ${scriptaddr} boot.scr.uimg; then echo boot.scr.uimg downloa
   and `0x01A00000`, respectively. Use CRC32 rather than SHA256 in FIT hashes:
   with U-Boot's D-cache off, SHA256 verification added ~40 s per boot, while
   CRC32 adds <1 s over legacy image loading.
+- Holding the reset button during boot (`CONFIG_BUTTON_CMD`) runs `altbootcmd`,
+  which DHCPs and fetches `http://ix2-200.arti.ee/altboot.cmd.uimg` over HTTP
+  with U-Boot's lwIP `wget`, then sources it. `altboot.cmd` (repo root) sets
+  `loadaddr=0x08000000` and HTTP-boots `http://ix2-200.arti.ee/image.itb`; both
+  objects live in the public S3 bucket `ix2-200.arti.ee` (rclone remote
+  `s3.wut.ee:ix2-200.arti.ee`). Update with e.g.:
+  ```sh
+  buildroot/output/host/bin/mkimage -A arm -O linux -T script -C none \
+      -n altboot.cmd -d altboot.cmd altboot.cmd.uimg
+  rclone copyto altboot.cmd.uimg s3.wut.ee:ix2-200.arti.ee/altboot.cmd.uimg
+  rclone copyto buildroot/output/images/ix2-200/image.itb \
+      s3.wut.ee:ix2-200.arti.ee/image.itb
+  ```
+  If the button is held and HTTP boot fails, `altbootcmd` returns and the
+  normal TFTP `bootcmd` runs as fallback.
 - U-Boot uses the white power LED to show boot progress: software-blink at
   500 ms while booting/idle, 100 ms during network/kernel reads, and solid when
   handing off to Linux; errors turn on the red health LED
