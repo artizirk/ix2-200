@@ -63,6 +63,8 @@ EOF
 fi
 
 rm -f "$TARGET_DIR/etc/init.d/S50sshd" \
+	"$TARGET_DIR/etc/init.d/S50crond" \
+	"$TARGET_DIR/etc/init.d/S35nftables" \
 	"$TARGET_DIR/etc/init.d/S15watchdog" \
 	"$TARGET_DIR/etc/init.d/S25ix2-slot" \
 	"$TARGET_DIR/etc/mdns.d/ssh.service" \
