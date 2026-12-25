@@ -53,9 +53,8 @@ start() {
 	echo 78000 > "$hw/pwm1_auto_point8_temp" 2>/dev/null || true
 	echo 255   > "$hw/pwm1_auto_point8_pwm"  2>/dev/null || true
 
-	# 4 C hysteresis and 85 C hardware critical trip point.
-	echo 4000  > "$hw/pwm1_auto_point_temp_hyst" 2>/dev/null || true
-	echo 85000 > "$hw/temp2_crit"                2>/dev/null || true
+	# 4 C hysteresis (temp2_crit is hardware-locked at 85 C on LM63).
+	echo 4000 > "$hw/pwm1_auto_point_temp_hyst" 2>/dev/null || true
 
 	if echo 2 > "$hw/pwm1_enable" 2>/dev/null; then
 		echo "OK (autonomous LUT enabled)"
