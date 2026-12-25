@@ -1,0 +1,30 @@
+#!/bin/sh
+#
+# Run a temporary localhost-only READ-WRITE rust-restic-rest on 127.0.0.1:8001
+# for admin `restic forget --prune` / `restic check` over an SSH tunnel:
+#
+#   ssh -L 8001:127.0.0.1:8001 root@<wg0-ip> /usr/sbin/ix2-prune-server
+#
+# Exits cleanly when the SSH session closes or Ctrl-C is pressed.
+#
+
+set -eu
+[ -f /data/config.env ] && . /data/config.env
+
+REPO_PATH="${RESTIC_REPO_PATH:-/mnt/backup/restic-repo}"
+AUTH_FILE="${RESTIC_AUTH_FILE:-/data/restic/auth}"
+PORT="${1:-8001}"
+
+mountpoint -q /mnt/backup || { echo "error: /mnt/backup not mounted" >&2; exit 1; }
+[ -s "$AUTH_FILE" ] || { echo "error: $AUTH_FILE missing" >&2; exit 1; }
+
+IO_FLAG="--direct-io"
+[ -c /dev/xor_dio ] && [ "${RESTIC_USE_XOR_DIO:-1}" = "1" ] && IO_FLAG="--direct-xor"
+
+echo "Starting temporary RW rust-restic-rest on 127.0.0.1:${PORT} (Ctrl-C to stop)..." >&2
+exec /usr/sbin/rust-restic-rest \
+	--path "$REPO_PATH" \
+	--listen "127.0.0.1:${PORT}" \
+	--auth-file "$AUTH_FILE" \
+	--no-verify-upload \
+	$IO_FLAG

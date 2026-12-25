@@ -1,0 +1,6 @@
+[target.armv5te-unknown-linux-musleabi]
+linker = "../buildroot/output/host/bin/arm-buildroot-linux-musleabi-gcc.br_real"
+rustflags = ["-C", "target-cpu=arm926ej-s"]
+
+[net]
+offline = true

@@ -1,0 +1,21 @@
+#!/bin/sh
+#
+# Load out-of-tree kernel modules (xor_dio for accelerated rust-restic-rest).
+#
+
+case "$1" in
+	start)
+		if modprobe xor_dio 2>/dev/null; then
+			echo "Loaded xor_dio kernel module"
+		fi
+		;;
+	stop)
+		;;
+	restart|reload)
+		modprobe xor_dio 2>/dev/null || true
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart|reload}"
+		exit 1
+		;;
+esac

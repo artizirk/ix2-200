@@ -1,0 +1,75 @@
+#!/bin/sh
+#
+# Self-healing WireGuard + eth0 network watchdog.
+# Runs periodically (every 60s via crond, or on-demand via OTB button).
+#
+# 1. Records latest wg0 handshake timestamp to /run/metrics/wg.prom.
+# 2. If eth0 has no IPv4 address, triggers udhcpc renew.
+# 3. If wg0 handshake is > 180s stale, re-resolves the hub endpoint (handles DDNS).
+# 4. If still > 300s stale, restarts S42wireguard once per 5 minutes.
+# Never boot-loops if the remote ISP or hub is down.
+#
+
+[ -f /data/config.env ] && . /data/config.env
+
+WG_CONF="/data/wireguard/wg0.conf"
+WG_IF="wg0"
+METRICS_DIR="/run/metrics"
+STATE_FILE="/run/wg-last-restart"
+FORCE="${1:-}"
+
+mkdir -p "$METRICS_DIR"
+
+# 1. Ensure eth0 has either an IPv4 or global IPv6 address (supports IPv6-only).
+has_v4=0
+has_v6=0
+ip -4 addr show dev eth0 | grep -q 'inet ' && has_v4=1
+ip -6 addr show dev eth0 scope global | grep -q 'inet6 ' && has_v6=1
+if [ "$has_v4" = "0" ] && [ "$has_v6" = "0" ]; then
+	logger -t ix2-net-watchdog "eth0 missing IPv4 and global IPv6; renewing lease"
+	if [ -x /sbin/dhcpcd ] || [ -x /usr/sbin/dhcpcd ]; then
+		dhcpcd -n eth0 >/dev/null 2>&1 || true
+	else
+		killall -USR1 udhcpc 2>/dev/null || udhcpc -b -i eth0 -p /var/run/udhcpc.eth0.pid >/dev/null 2>&1 || true
+	fi
+fi
+
+[ -f "$WG_CONF" ] || exit 0
+
+now="$(date +%s)"
+
+# Ensure wg0 exists.
+if ! ip link show "$WG_IF" >/dev/null 2>&1; then
+	/etc/init.d/S42wireguard start >/dev/null 2>&1 || true
+fi
+
+# Read latest handshake timestamp (max across peers).
+latest="$(wg show "$WG_IF" latest-handshakes 2>/dev/null | awk 'BEGIN{m=0} $2>m{m=$2} END{print m+0}')"
+[ -n "$latest" ] || latest=0
+
+tmp="$METRICS_DIR/wg.prom.tmp"
+printf 'ix2_wg_latest_handshake_timestamp %s\n' "$latest" > "$tmp"
+mv "$tmp" "$METRICS_DIR/wg.prom"
+
+age=$((now - latest))
+if [ "$latest" = "0" ]; then
+	age=999999
+fi
+
+if [ "$FORCE" = "--force" ] || [ "$age" -gt 180 ]; then
+	# Re-resolve endpoint hostname in-place without tearing down wg0.
+	pubkey="$(sed -n 's/^[[:space:]]*[Pp][Uu][Bb][Ll][Ii][Cc][Kk][Ee][Yy][[:space:]]*=[[:space:]]*//p' "$WG_CONF" | head -n 1 | tr -d '[:space:]')"
+	endpoint="$(sed -n 's/^[[:space:]]*[Ee][Nn][Dd][Pp][Oo][Ii][Nn][Tt][[:space:]]*=[[:space:]]*//p' "$WG_CONF" | head -n 1 | tr -d '[:space:]')"
+	if [ -n "$pubkey" ] && [ -n "$endpoint" ]; then
+		wg set "$WG_IF" peer "$pubkey" endpoint "$endpoint" 2>/dev/null || true
+	fi
+fi
+
+if [ "$FORCE" = "--force" ] || [ "$age" -gt 300 ]; then
+	last_restart="$(cat "$STATE_FILE" 2>/dev/null || echo 0)"
+	if [ "$FORCE" = "--force" ] || [ $((now - last_restart)) -ge 300 ]; then
+		logger -t ix2-net-watchdog "wg0 handshake stale (${age}s); restarting S42wireguard"
+		echo "$now" > "$STATE_FILE"
+		/etc/init.d/S42wireguard restart >/dev/null 2>&1 || true
+	fi
+fi

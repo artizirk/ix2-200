@@ -99,6 +99,7 @@ pub struct Request {
     pub expect_continue: bool,
     pub accept_v2: bool,
     pub range: Option<(u64, Option<u64>)>,
+    pub authorization: Option<String>,
 }
 
 impl Request {
@@ -241,6 +242,18 @@ impl Conn {
                 Ok(None) => break,
                 Err(_) => break,
             };
+            if let Some(ref auth) = cfg.auth {
+                if !auth.check_header(req.authorization.as_deref()) {
+                    self.close = true;
+                    let _ = self.send_response(
+                        401,
+                        Some("text/plain"),
+                        b"Unauthorized\n",
+                        "WWW-Authenticate: Basic realm=\"restic\"\r\n",
+                    );
+                    break;
+                }
+            }
             if req.expect_continue && req.has_body() {
                 if self.stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").is_err() {
                     break;
@@ -1749,6 +1762,7 @@ fn parse_request(head: &[u8]) -> Result<Request, ()> {
     let mut conn_close = false;
     let mut conn_keep = false;
     let mut range = None;
+    let mut authorization = None;
 
     for line in lines {
         let line = line.trim_end_matches('\r');
@@ -1784,6 +1798,8 @@ fn parse_request(head: &[u8]) -> Result<Request, ()> {
             if lower.split(',').any(|s| s.trim() == "keep-alive") {
                 conn_keep = true;
             }
+        } else if name.eq_ignore_ascii_case("authorization") {
+            authorization = Some(value.to_string());
         } else if name.eq_ignore_ascii_case("range") && value.starts_with("bytes=") {
             let spec = &value[6..];
             let spec = spec.split(',').next().unwrap_or(spec).trim();
@@ -1818,6 +1834,7 @@ fn parse_request(head: &[u8]) -> Result<Request, ()> {
         expect_continue,
         accept_v2,
         range,
+        authorization,
     })
 }
 
@@ -1847,6 +1864,7 @@ fn reason(status: u16) -> &'static str {
         200 => "OK",
         206 => "Partial Content",
         400 => "Bad Request",
+        401 => "Unauthorized",
         403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",

@@ -1,9 +1,8 @@
 #!/bin/sh
 #
-# Mark the currently booted USB A/B slot as good by resetting its boot
-# attempt counter to 3 in ix2-env.txt on the USB drive (never in NAND).
-# Runs after the critical init scripts so a broken image does not get
-# committed as healthy before watchdog/SSH are up.
+# Confirm the booted USB A/B slot as good by clearing UPGRADE_PENDING=0 and
+# resetting its attempt counter to 3 in ix2-env.txt on USB (never in NAND).
+# Mounts IX2BOOT read-only first so normal boots perform ZERO FAT32 writes.
 #
 
 case "$1" in
@@ -40,8 +39,9 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-if ! ix2_mount_part "$part" "$mnt"; then
-	echo "ix2-slot: failed to mount $part"
+# Mount read-only first; avoid any FAT32 write on normal boots.
+if ! ix2_mount_part "$part" "$mnt" ro; then
+	echo "ix2-slot: failed to mount $part ro"
 	cleanup
 	trap - EXIT INT TERM
 	exit 0
@@ -49,6 +49,10 @@ fi
 
 if ix2_read_state "$mnt"; then
 	write=0
+	if [ "$UPGRADE_PENDING" = "1" ]; then
+		UPGRADE_PENDING=0
+		write=1
+	fi
 	if [ "$slot" = "A" ] && [ "$BOOT_A_LEFT" != "3" ]; then
 		BOOT_A_LEFT=3
 		write=1
@@ -57,9 +61,23 @@ if ix2_read_state "$mnt"; then
 		BOOT_B_LEFT=3
 		write=1
 	fi
+
+	# Export current A/B state for ix2-statusd Prometheus metrics.
+	mkdir -p /run/metrics
+	left="$BOOT_A_LEFT"
+	[ "$slot" = "B" ] && left="$BOOT_B_LEFT"
+	printf 'ix2_boot_attempts_left %s\nix2_upgrade_pending %s\n' "$left" "$UPGRADE_PENDING" > /run/metrics/bootstate.prom
+
 	if [ "$write" = 1 ]; then
-		if ! ix2_write_state "$mnt"; then
-			echo "ix2-slot: failed to update A/B state for slot $slot"
+		ix2_umount "$mnt"
+		if ix2_mount_part "$part" "$mnt" rw; then
+			if ! ix2_write_state "$mnt"; then
+				echo "ix2-slot: failed to update A/B state for slot $slot"
+			else
+				echo "ix2-slot: confirmed slot $slot good (UPGRADE_PENDING=0)"
+			fi
+		else
+			echo "ix2-slot: failed to remount $part rw"
 		fi
 	fi
 else

@@ -1,0 +1,94 @@
+# Prometheus scrape config & Alertmanager rules for ix2-200 remote backup NAS.
+# Metrics are exposed on wg0:9100/metrics using standard node_exporter names
+# (compatible with Grafana Node Exporter dashboards) plus ix2_* custom metrics.
+#
+# Example scrape_config:
+#   - job_name: 'ix2-200'
+#     scrape_interval: 30s
+#     static_configs:
+#       - targets: ['10.77.0.2:9100']
+
+groups:
+  - name: ix2-200-backup-nas
+    rules:
+      - alert: Ix2Offline
+        expr: up{job="ix2-200"} == 0
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "ix2-200 backup NAS is unreachable over WireGuard"
+          description: "Prometheus has failed to scrape {{ $labels.instance }} for 10 minutes."
+
+      - alert: Ix2StorageUnmounted
+        expr: ix2_storage_mounted == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "ix2-200 backup HDD (/mnt/backup) is NOT mounted"
+          description: "Backup storage is unmounted on {{ $labels.instance }}; rust-restic-rest will refuse to serve."
+
+      - alert: Ix2ResticDown
+        expr: ix2_restic_rest_up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "rust-restic-rest is not running on ix2-200"
+
+      - alert: Ix2DiskSpaceWarning
+        expr: (1 - (node_filesystem_avail_bytes{mountpoint="/mnt/backup"} / node_filesystem_size_bytes{mountpoint="/mnt/backup"})) > 0.85
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "ix2-200 backup disk > 85% full"
+
+      - alert: Ix2DiskSpaceCritical
+        expr: (1 - (node_filesystem_avail_bytes{mountpoint="/mnt/backup"} / node_filesystem_size_bytes{mountpoint="/mnt/backup"})) > 0.95
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "ix2-200 backup disk > 95% full"
+
+      - alert: Ix2SmartHealthFailed
+        expr: ix2_hdd_smart_passed == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "ix2-200 SATA HDD SMART health check FAILED"
+
+      - alert: Ix2SmartBadSectors
+        expr: (ix2_hdd_reallocated_sectors > 0) or (ix2_hdd_pending_sectors > 0) or (ix2_hdd_uncorrectable_sectors > 0)
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "ix2-200 SATA HDD reports reallocated/pending/uncorrectable sectors"
+
+      - alert: Ix2SocTempHigh
+        expr: node_hwmon_temp_celsius{chip="lm63",sensor="temp2"} > 65
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "ix2-200 SoC temperature above 65 C ({{ $value }} C)"
+
+      - alert: Ix2HddTempHigh
+        expr: ix2_hdd_standby == 0 and ix2_hdd_temp_celsius > 50
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "ix2-200 SATA HDD temperature above 50 C ({{ $value }} C)"
+
+      - alert: Ix2BootSlotDegraded
+        expr: ix2_boot_attempts_left < 3
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "ix2-200 USB A/B boot slot attempts degraded ({{ $value }} left)"

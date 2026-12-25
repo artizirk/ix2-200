@@ -203,6 +203,7 @@ install_fresh() {
 	BOOT_ORDER="A B"
 	BOOT_A_LEFT=3
 	BOOT_B_LEFT=3
+	UPGRADE_PENDING=0
 	ix2_write_state "$MNT" || die "failed to write A/B state"
 
 	sha="$(sha256sum "$MNT/image-a.itb" | cut -d' ' -f1)"
@@ -287,16 +288,9 @@ upgrade() {
 	# Switch boot order to the newly written slot, keeping the old slot as
 	# the fallback. Attempt counters live on USB, not in NAND.
 	BOOT_ORDER="$inactive $active"
-	if [ "$inactive" = "A" ]; then
-		BOOT_A_LEFT=3
-	else
-		BOOT_B_LEFT=3
-	fi
-	if [ "$active" = "A" ]; then
-		BOOT_A_LEFT=3
-	else
-		BOOT_B_LEFT=3
-	fi
+	BOOT_A_LEFT=3
+	BOOT_B_LEFT=3
+	UPGRADE_PENDING=1
 	ix2_write_state "$MNT" || die "failed to update A/B state"
 
 	sha="$(sha256sum "$target" | cut -d' ' -f1)"

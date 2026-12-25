@@ -1,0 +1,45 @@
+#!/bin/sh
+#
+# Start BusyBox crond for periodic health, WireGuard, SMART, and OTA jobs.
+#
+
+PIDFILE="/var/run/crond.pid"
+
+start() {
+	printf "Starting crond: "
+	mkdir -p /var/spool/cron
+	if [ ! -e /var/spool/cron/crontabs ]; then
+		ln -s /etc/crontabs /var/spool/cron/crontabs
+	fi
+	crond -b -c /etc/crontabs -L /dev/null
+	if [ $? -eq 0 ]; then
+		echo "OK"
+	else
+		echo "FAIL"
+		return 1
+	fi
+}
+
+stop() {
+	printf "Stopping crond: "
+	killall -q crond 2>/dev/null || true
+	rm -f "$PIDFILE"
+	echo "OK"
+}
+
+case "$1" in
+	start)
+		start
+		;;
+	stop)
+		stop
+		;;
+	restart|reload)
+		stop
+		start
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart|reload}"
+		exit 1
+		;;
+esac

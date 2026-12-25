@@ -1,4 +1,4 @@
-menu "ix2-200 debug options"
+menu "ix2-200 options"
 
 config BR2_IX2_200_DEBUG_IMAGE
 	bool "ix2-200 debug/benchmark image"
@@ -6,5 +6,7 @@ config BR2_IX2_200_DEBUG_IMAGE
 	help
 	  Marker option for the Iomega StorCenter ix2-200 debug and
 	  benchmarking system.
+
+source "$BR2_EXTERNAL_IX2_200_PATH/package/xor-dio/Config.in"
 
 endmenu

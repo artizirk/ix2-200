@@ -28,9 +28,34 @@ mkdir -p "$TARGET_DIR/usr/lib/ix2-200"
 	-d "$BOARD_DIR/usb-boot.cmd" \
 	"$TARGET_DIR/usr/lib/ix2-200/boot.scr.uimg"
 
+# Install ARMv5 Rust daemons if built in the repo.
+REPO_ROOT="$(CDPATH= cd -- "$BOARD_DIR/../../.." && pwd)"
+for bin_path in \
+	"$REPO_ROOT/rust-restic-rest/target/armv5te-unknown-linux-musleabi/release/rust-restic-rest" \
+	"$REPO_ROOT/ix2-statusd/target/armv5te-unknown-linux-musleabi/release/ix2-statusd"; do
+	if [ -x "$bin_path" ]; then
+		install -m 0755 "$bin_path" "$TARGET_DIR/usr/sbin/$(basename "$bin_path")"
+	fi
+done
+
+# Stamp firmware version for OTA auto-update & status page.
+GIT_SHA="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+printf '%s-%s\n' "$(date -u +%Y%m%d.%H%M)" "$GIT_SHA" > "$TARGET_DIR/etc/ix2-version"
+
+# Ensure init scripts and helper binaries in overlay are executable.
+chmod 0755 "$TARGET_DIR/etc/init.d"/S* 2>/dev/null || true
+chmod 0755 "$TARGET_DIR/usr/sbin"/ix2-* 2>/dev/null || true
+
+# If root password was left empty (prod image), lock /etc/shadow so password
+# auth is completely disabled (SSH key-only).
+if [ -f "$TARGET_DIR/etc/shadow" ] && grep -q '^root::' "$TARGET_DIR/etc/shadow"; then
+	sed -i 's/^root::/root:!:/' "$TARGET_DIR/etc/shadow"
+fi
+
 rm -f "$TARGET_DIR/etc/init.d/S50sshd" \
 	"$TARGET_DIR/etc/init.d/S15watchdog" \
 	"$TARGET_DIR/etc/init.d/S25ix2-slot" \
+	"$TARGET_DIR/etc/mdns.d/ssh.service" \
 	"$TARGET_DIR/usr/sbin/sshd" \
 	"$TARGET_DIR/usr/libexec/sshd-session" \
 	"$TARGET_DIR/usr/libexec/sshd-auth"

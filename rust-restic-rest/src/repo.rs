@@ -167,6 +167,7 @@ impl SyncGroup {
 
 pub struct Config {
     pub root: PathBuf,
+    pub auth: Option<crate::auth::Auth>,
     pub no_verify_upload: bool,
     pub append_only: bool,
     pub zero_copy: bool,

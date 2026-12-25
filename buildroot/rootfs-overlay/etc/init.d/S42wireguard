@@ -1,0 +1,84 @@
+#!/bin/sh
+#
+# Bring up outbound WireGuard tunnel (wg0) from /data/wireguard/wg0.conf
+# using pure POSIX sh + ip + wg (no bash dependency).
+#
+# Supported keys in [Interface]:
+#   PrivateKey, ListenPort, Address (comma-separated IPv4/IPv6 CIDRs), MTU
+# Supported keys in [Peer]:
+#   PublicKey, PresharedKey, Endpoint, AllowedIPs, PersistentKeepalive (default 60)
+#
+
+WG_CONF="/data/wireguard/wg0.conf"
+WG_IF="wg0"
+
+start() {
+	[ -f "$WG_CONF" ] || {
+		echo "wireguard: $WG_CONF not present; skipping"
+		return 0
+	}
+
+	printf "Starting WireGuard (%s): " "$WG_IF"
+	ip link del "$WG_IF" 2>/dev/null || true
+	ip link add dev "$WG_IF" type wireguard || { echo "FAIL (ip link)"; return 1; }
+
+	# Strip wg-quick-only keys (Address, MTU, DNS, SaveConfig, Table, Pre*/Post*)
+	# before passing to `wg setconf`.
+	tmpconf="/tmp/wg0.stripped.conf"
+	umask 077
+	grep -viE '^[[:space:]]*(Address|MTU|DNS|SaveConfig|Table|PreUp|PostUp|PreDown|PostDown)[[:space:]]*=' "$WG_CONF" > "$tmpconf"
+
+	if ! wg setconf "$WG_IF" "$tmpconf"; then
+		rm -f "$tmpconf"
+		ip link del "$WG_IF" 2>/dev/null || true
+		echo "FAIL (wg setconf)"
+		return 1
+	fi
+	rm -f "$tmpconf"
+
+	# Apply Address= lines (may be comma-separated, IPv4 and/or IPv6).
+	addrs="$(sed -n 's/^[[:space:]]*[Aa][Dd][Dd][Rr][Ee][Ss][Ss][[:space:]]*=[[:space:]]*//p' "$WG_CONF" | tr ',' ' ')"
+	for a in $addrs; do
+		ip addr add "$a" dev "$WG_IF" 2>/dev/null || true
+	done
+
+	mtu="$(sed -n 's/^[[:space:]]*[Mm][Tt][Uu][[:space:]]*=[[:space:]]*//p' "$WG_CONF" | head -n 1 | tr -d '[:space:]')"
+	[ -n "$mtu" ] && ip link set dev "$WG_IF" mtu "$mtu"
+
+	ip link set up dev "$WG_IF"
+
+	# Add routes for AllowedIPs (skip 0.0.0.0/0 and ::/0 so LAN/WAN stays direct).
+	allowed="$(sed -n 's/^[[:space:]]*[Aa][Ll][Ll][Oo][Ww][Ee][Dd][Ii][Pp][Ss][[:space:]]*=[[:space:]]*//p' "$WG_CONF" | tr ',' ' ')"
+	for cidr in $allowed; do
+		case "$cidr" in
+			0.0.0.0/0|::/0) continue ;;
+			*:*) ip -6 route replace "$cidr" dev "$WG_IF" 2>/dev/null || true ;;
+			*)   ip -4 route replace "$cidr" dev "$WG_IF" 2>/dev/null || true ;;
+		esac
+	done
+
+	echo "OK"
+}
+
+stop() {
+	printf "Stopping WireGuard (%s): " "$WG_IF"
+	ip link del "$WG_IF" 2>/dev/null || true
+	echo "OK"
+}
+
+case "$1" in
+	start)
+		start
+		;;
+	stop)
+		stop
+		;;
+	restart|reload)
+		stop
+		start
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart|reload}"
+		exit 1
+		;;
+esac

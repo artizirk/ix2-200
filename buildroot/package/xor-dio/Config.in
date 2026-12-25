@@ -1,0 +1,6 @@
+config BR2_PACKAGE_XOR_DIO
+	bool "xor-dio kernel module"
+	depends on BR2_LINUX_KERNEL
+	help
+	  Kirkwood XOR DMA O_DIRECT splice sink (/dev/xor_dio) for
+	  accelerated rust-restic-rest uploads.

@@ -1,0 +1,102 @@
+#!/bin/sh
+#
+# Mount the single SATA backup HDD (XFS) at /mnt/backup by UUID or LABEL
+# (avoiding sda/sdb enumeration races with the USB boot drive) and configure
+# idle spindown for rotational drives.
+#
+
+[ -f /data/config.env ] && . /data/config.env
+
+BACKUP_MNT="/mnt/backup"
+BACKUP_LABEL="${BACKUP_LABEL:-IX2DATA}"
+BACKUP_UUID="${BACKUP_UUID:-}"
+HDD_SPINDOWN="${HDD_SPINDOWN:-180}" # 180 * 5s = 15 minutes
+
+find_backup_dev() {
+	dev=""
+	if [ -n "$BACKUP_UUID" ]; then
+		dev="$(blkid -c /dev/null -U "$BACKUP_UUID" 2>/dev/null | head -n 1)"
+	fi
+	if [ -z "$dev" ]; then
+		dev="$(blkid -c /dev/null -L "$BACKUP_LABEL" 2>/dev/null | head -n 1)"
+	fi
+	[ -n "$dev" ] && [ -b "$dev" ] && printf '%s\n' "$dev"
+}
+
+parent_disk() {
+	base="$(basename "$1")"
+	if [ -e "/sys/class/block/$base/partition" ]; then
+		p="$(readlink -f "/sys/class/block/$base/..")"
+		printf '/dev/%s\n' "$(basename "$p")"
+	else
+		printf '%s\n' "$1"
+	fi
+}
+
+start() {
+	mkdir -p "$BACKUP_MNT" /run
+	rm -f /run/storage-failed /run/backup-disk
+
+	if mountpoint -q "$BACKUP_MNT"; then
+		return 0
+	fi
+
+	dev=""
+	i=0
+	while [ "$i" -lt 30 ]; do
+		dev="$(find_backup_dev)"
+		[ -n "$dev" ] && break
+		sleep 0.5
+		i=$((i + 1))
+	done
+
+	if [ -z "$dev" ]; then
+		echo "storage: backup volume (UUID=$BACKUP_UUID LABEL=$BACKUP_LABEL) not found"
+		touch /run/storage-failed
+		return 0
+	fi
+
+	disk="$(parent_disk "$dev")"
+	printf '%s\n' "$disk" > /run/backup-disk
+
+	# Configure idle spindown only on rotational disks (HDDs, not SSDs).
+	disk_name="$(basename "$disk")"
+	if [ "$(cat "/sys/block/$disk_name/queue/rotational" 2>/dev/null || echo 0)" = "1" ]; then
+		if [ -x /sbin/hdparm ] && [ "${HDD_SPINDOWN:-0}" -gt 0 ]; then
+			/sbin/hdparm -S "$HDD_SPINDOWN" "$disk" >/dev/null 2>&1 || true
+		fi
+	fi
+
+	if mount -t xfs -o noatime,nodiratime "$dev" "$BACKUP_MNT"; then
+		echo "Mounted $dev on $BACKUP_MNT (xfs, noatime)"
+		mkdir -p "$BACKUP_MNT/restic-repo"
+		chmod 0750 "$BACKUP_MNT/restic-repo"
+	else
+		echo "storage: FAILED to mount $dev on $BACKUP_MNT"
+		touch /run/storage-failed
+	fi
+}
+
+stop() {
+	if mountpoint -q "$BACKUP_MNT"; then
+		sync
+		umount "$BACKUP_MNT" 2>/dev/null || umount -l "$BACKUP_MNT" 2>/dev/null || true
+	fi
+}
+
+case "$1" in
+	start)
+		start
+		;;
+	stop)
+		stop
+		;;
+	restart|reload)
+		stop
+		start
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart|reload}"
+		exit 1
+		;;
+esac

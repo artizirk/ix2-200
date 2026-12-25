@@ -1,0 +1,6 @@
+# ix2-200 periodic tasks (BusyBox crond)
+* * * * * /usr/sbin/ix2-net-watchdog; /usr/sbin/ix2-health-check
+*/15 * * * * /usr/sbin/ix2-smart-check
+15 4 * * 0 /usr/sbin/ix2-smart-check --short-test
+30 4 1 * * /usr/sbin/ix2-smart-check --long-test
+0 5 * * * /usr/sbin/ix2-auto-update

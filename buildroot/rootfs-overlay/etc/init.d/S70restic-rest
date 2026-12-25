@@ -1,0 +1,88 @@
+#!/bin/sh
+#
+# Start rust-restic-rest in strictly append-only + HTTP Basic Auth mode,
+# supervised with a rate-limited respawn loop.
+# Refuses to start if /mnt/backup is not mounted (never writes into RAM tmpfs).
+#
+
+[ -f /data/config.env ] && . /data/config.env
+
+BIN="/usr/sbin/rust-restic-rest"
+PIDFILE="/var/run/ix2-restic-sup.pid"
+REPO_PATH="${RESTIC_REPO_PATH:-/mnt/backup/restic-repo}"
+AUTH_FILE="${RESTIC_AUTH_FILE:-/data/restic/auth}"
+LISTEN="${RESTIC_LISTEN:-[::]:8000}"
+
+[ -x "$BIN" ] || exit 0
+
+start() {
+	if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+		echo "rust-restic-rest already running"
+		return 0
+	fi
+
+	if ! mountpoint -q /mnt/backup; then
+		echo "rust-restic-rest: /mnt/backup is NOT mounted; refusing to start"
+		return 0
+	fi
+
+	if [ ! -s "$AUTH_FILE" ]; then
+		echo "rust-restic-rest: $AUTH_FILE missing or empty; refusing to start"
+		return 0
+	fi
+
+	IO_FLAG="--direct-io"
+	if [ -c /dev/xor_dio ] && [ "${RESTIC_USE_XOR_DIO:-1}" = "1" ]; then
+		IO_FLAG="--direct-xor"
+	fi
+
+	EXTRA_FLAGS="${RESTIC_EXTRA_FLAGS:-}"
+
+	printf "Starting rust-restic-rest (%s, %s): " "$LISTEN" "$IO_FLAG"
+	(
+		while true; do
+			if mountpoint -q /mnt/backup && [ -s "$AUTH_FILE" ]; then
+				"$BIN" \
+					--path "$REPO_PATH" \
+					--listen "$LISTEN" \
+					--auth-file "$AUTH_FILE" \
+					--append-only \
+					--no-verify-upload \
+					$IO_FLAG \
+					$EXTRA_FLAGS \
+					2>&1 | logger -t rust-restic-rest
+			fi
+			sleep 5
+		done
+	) </dev/null >/dev/null 2>&1 &
+	echo $! > "$PIDFILE"
+	echo "OK"
+}
+
+stop() {
+	printf "Stopping rust-restic-rest: "
+	if [ -f "$PIDFILE" ]; then
+		kill "$(cat "$PIDFILE")" 2>/dev/null || true
+		rm -f "$PIDFILE"
+	fi
+	killall -q rust-restic-rest 2>/dev/null || true
+	echo "OK"
+}
+
+case "$1" in
+	start)
+		start
+		;;
+	stop)
+		stop
+		;;
+	restart|reload)
+		stop
+		sleep 0.5
+		start
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart|reload}"
+		exit 1
+		;;
+esac

@@ -1,0 +1,15 @@
+[package]
+name = "ix2-statusd"
+version = "0.1.0"
+edition = "2021"
+description = "Read-only LAN status page and node_exporter-compatible Prometheus exporter for ix2-200"
+
+[dependencies]
+libc = "=0.2.191"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

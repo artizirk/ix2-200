@@ -25,6 +25,7 @@ fi
 setenv BOOT_ORDER "A B"
 setenv BOOT_A_LEFT 3
 setenv BOOT_B_LEFT 3
+setenv UPGRADE_PENDING 0
 
 if test -z "${ix2_usb_started}"; then
 	usb start
@@ -34,13 +35,13 @@ fi
 if fatload ${devtype} ${devnum}:${distro_bootpart} ${ix2_env_addr} ix2-env.txt; then
 	if test -n "${filesize}" && test "${filesize}" != "0"; then
 		echo "Loaded ix2-200 A/B state from USB"
-		env import -t -r ${ix2_env_addr} ${filesize} BOOT_ORDER BOOT_A_LEFT BOOT_B_LEFT
+		env import -t -r ${ix2_env_addr} ${filesize} BOOT_ORDER BOOT_A_LEFT BOOT_B_LEFT UPGRADE_PENDING
 	fi
 else
 	if fatload ${devtype} ${devnum}:${distro_bootpart} ${ix2_env_addr} ix2-env.new; then
 		if test -n "${filesize}" && test "${filesize}" != "0"; then
 			echo "Loaded ix2-200 A/B state from USB (new)"
-			env import -t -r ${ix2_env_addr} ${filesize} BOOT_ORDER BOOT_A_LEFT BOOT_B_LEFT
+			env import -t -r ${ix2_env_addr} ${filesize} BOOT_ORDER BOOT_A_LEFT BOOT_B_LEFT UPGRADE_PENDING
 		fi
 	else
 		echo "No ix2-env.txt on USB; using defaults"
@@ -56,7 +57,10 @@ fi
 if test -z "${BOOT_B_LEFT}"; then
 	setenv BOOT_B_LEFT 3
 fi
-echo "A/B boot order: ${BOOT_ORDER} (A=${BOOT_A_LEFT}, B=${BOOT_B_LEFT})"
+if test -z "${UPGRADE_PENDING}"; then
+	setenv UPGRADE_PENDING 0
+fi
+echo "A/B boot order: ${BOOT_ORDER} (A=${BOOT_A_LEFT}, B=${BOOT_B_LEFT}, pending=${UPGRADE_PENDING})"
 
 for slot in ${BOOT_ORDER}; do
 	setenv ix2_image ""
@@ -72,23 +76,26 @@ for slot in ${BOOT_ORDER}; do
 
 	if test -n "${ix2_image}"; then
 		if test "${ix2_left}" -gt 0; then
-			setexpr ix2_left ${ix2_left} - 1
-			if test "${slot}" = "A"; then
-				setenv BOOT_A_LEFT ${ix2_left}
-			else
-				setenv BOOT_B_LEFT ${ix2_left}
-			fi
-
-			# Persist the decremented boot attempt count on USB.
-			env export -t ${ix2_env_addr} BOOT_ORDER BOOT_A_LEFT BOOT_B_LEFT
-			if fatwrite ${devtype} ${devnum}:${distro_bootpart} ${ix2_env_addr} ix2-env.new ${filesize}; then
-				if mv ${devtype} ${devnum}:${distro_bootpart} ix2-env.new ix2-env.txt; then
-					echo "Saved A/B state to USB"
+			# Only write FAT32 during an unconfirmed upgrade (UPGRADE_PENDING=1);
+			# normal boots stay 100% read-only on USB to avoid FAT wear/corruption.
+			if test "${UPGRADE_PENDING}" = "1"; then
+				setexpr ix2_left ${ix2_left} - 1
+				if test "${slot}" = "A"; then
+					setenv BOOT_A_LEFT ${ix2_left}
 				else
-					echo "Warning: failed to rename ix2-env.new"
+					setenv BOOT_B_LEFT ${ix2_left}
 				fi
-			else
-				echo "Warning: failed to write ix2-env.new"
+
+				env export -t ${ix2_env_addr} BOOT_ORDER BOOT_A_LEFT BOOT_B_LEFT UPGRADE_PENDING
+				if fatwrite ${devtype} ${devnum}:${distro_bootpart} ${ix2_env_addr} ix2-env.new ${filesize}; then
+					if mv ${devtype} ${devnum}:${distro_bootpart} ix2-env.new ix2-env.txt; then
+						echo "Saved A/B state to USB"
+					else
+						echo "Warning: failed to rename ix2-env.new"
+					fi
+				else
+					echo "Warning: failed to write ix2-env.new"
+				fi
 			fi
 
 			echo "Trying USB slot ${slot} (${ix2_left} attempts left)"

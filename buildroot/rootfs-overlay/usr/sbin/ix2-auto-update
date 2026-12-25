@@ -1,0 +1,99 @@
+#!/bin/sh
+#
+# Automatic unattended HTTPS OTA updater for ix2-200.
+# Polls https://ix2-200.arti.ee/prod/latest.txt, verifies SHA-256, and
+# upgrades the inactive USB A/B slot ONLY when no restic backup/prune is active.
+#
+# Format of latest.txt:
+#   VERSION=20261225.1720-abcdef1
+#   URL=https://ix2-200.arti.ee/prod/ix2-200-20261225.1720-abcdef1.itb
+#   SHA256=<64-hex>
+#
+
+set -eu
+[ -f /data/config.env ] && . /data/config.env
+. /usr/lib/ix2-200/bootstate.sh
+
+[ "${IX2_AUTO_UPDATE:-1}" = "1" ] || exit 0
+
+MANIFEST_URL="${IX2_OTA_URL:-https://ix2-200.arti.ee/prod/latest.txt}"
+LOCAL_VER="$(cat /etc/ix2-version 2>/dev/null || echo unknown)"
+REPO_PATH="${RESTIC_REPO_PATH:-/mnt/backup/restic-repo}"
+NO_JITTER="${1:-}"
+
+# Small random jitter (0..180s) for cron runs unless --now is passed.
+if [ "$NO_JITTER" != "--now" ]; then
+	j="$(od -An -tu1 -N1 /dev/urandom 2>/dev/null | tr -d ' ')"
+	[ -n "$j" ] && sleep $((j % 180))
+fi
+
+# 1. Ensure USB A/B is present and not already awaiting confirmation.
+part="$(ix2_find_part 2>/dev/null || true)"
+[ -n "$part" ] || exit 0
+
+mnt="$(mktemp -d /tmp/ix2-ota-check.XXXXXX)"
+cleanup() {
+	ix2_umount "$mnt"
+	rmdir "$mnt" 2>/dev/null || true
+	rm -f /tmp/ix2-latest.txt /tmp/ix2-ota.itb
+}
+trap cleanup EXIT INT TERM
+
+ix2_mount_part "$part" "$mnt" ro || exit 0
+if ix2_read_state "$mnt"; then
+	if [ "$UPGRADE_PENDING" = "1" ]; then
+		logger -t ix2-auto-update "skipping: previous upgrade still pending confirmation"
+		exit 0
+	fi
+fi
+ix2_umount "$mnt"
+
+# 2. Fetch latest.txt over verified HTTPS.
+if ! wget -q -T 20 -O /tmp/ix2-latest.txt "$MANIFEST_URL"; then
+	exit 0
+fi
+
+VERSION="$(sed -n 's/^VERSION=//p' /tmp/ix2-latest.txt | head -n 1 | tr -d '\r')"
+URL="$(sed -n 's/^URL=//p' /tmp/ix2-latest.txt | head -n 1 | tr -d '\r')"
+SHA256="$(sed -n 's/^SHA256=//p' /tmp/ix2-latest.txt | head -n 1 | tr -d '\r' | tr 'A-F' 'a-f')"
+
+[ -n "$VERSION" ] && [ -n "$URL" ] && [ -n "$SHA256" ] || exit 0
+if [ "$VERSION" = "$LOCAL_VER" ]; then
+	exit 0
+fi
+
+# 3. Refuse to interrupt an active restic backup, prune, or check.
+if [ -d "$REPO_PATH/locks" ]; then
+	if [ -n "$(ls -A "$REPO_PATH/locks" 2>/dev/null)" ]; then
+		logger -t ix2-auto-update "deferring update to $VERSION: restic lock active"
+		exit 0
+	fi
+fi
+if ss -Htn state established '( sport = :8000 or sport = :8001 )' 2>/dev/null | grep -q .; then
+	logger -t ix2-auto-update "deferring update to $VERSION: active restic TCP connection"
+	exit 0
+fi
+
+logger -t ix2-auto-update "downloading $VERSION from $URL"
+if ! wget -q -T 120 -O /tmp/ix2-ota.itb "$URL"; then
+	logger -t ix2-auto-update "download failed for $URL"
+	exit 1
+fi
+
+got_sha="$(sha256sum /tmp/ix2-ota.itb | cut -d' ' -f1)"
+if [ "$got_sha" != "$SHA256" ]; then
+	logger -t ix2-auto-update "SHA-256 mismatch (expected $SHA256, got $got_sha)"
+	exit 1
+fi
+
+logger -t ix2-auto-update "SHA-256 verified; flashing inactive USB slot"
+if ! /usr/sbin/ix2-upgrade -y -s /tmp/ix2-ota.itb; then
+	logger -t ix2-auto-update "ix2-upgrade failed"
+	exit 1
+fi
+
+logger -t ix2-auto-update "upgrade to $VERSION staged; rebooting cleanly"
+/etc/init.d/S70restic-rest stop >/dev/null 2>&1 || true
+sync
+umount /mnt/backup 2>/dev/null || true
+reboot

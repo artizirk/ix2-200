@@ -1,0 +1,115 @@
+#!/bin/sh
+#
+# Periodic (60s) health check:
+#   - Updates front-panel LEDs (blue=wg0 netdev, rebuild=WG down, red=fault)
+#   - Watches HDD temperature (temporary 100% fan override if HDD >= 55 C)
+#   - Triggers clean emergency poweroff if SoC >= 80 C or HDD >= 60 C for 3 min
+#
+
+LEDS="/sys/class/leds"
+BACKUP_LED="$LEDS/status:blue:backup_led"
+REBUILD_LED="$LEDS/status:white:rebuild_led"
+HEALTH_LED="$LEDS/status:red:health_led"
+THERM_CNT_FILE="/run/thermal-crit-count"
+
+# 1. Switch blue backup LED netdev trigger to wg0 once wg0 exists.
+if [ -d "$BACKUP_LED" ] && ip link show wg0 >/dev/null 2>&1; then
+	cur_dev="$(cat "$BACKUP_LED/device_name" 2>/dev/null || true)"
+	if [ "$cur_dev" != "wg0" ]; then
+		echo netdev > "$BACKUP_LED/trigger" 2>/dev/null || true
+		echo wg0 > "$BACKUP_LED/device_name" 2>/dev/null || true
+		echo 1 > "$BACKUP_LED/rx" 2>/dev/null || true
+		echo 1 > "$BACKUP_LED/tx" 2>/dev/null || true
+	fi
+fi
+
+# 2. WireGuard status on white rebuild LED (ON if configured & stale > 300s).
+wg_fault=0
+if [ -f /data/wireguard/wg0.conf ]; then
+	now="$(date +%s)"
+	latest="$(awk '/^ix2_wg_latest_handshake_timestamp /{print $2}' /run/metrics/wg.prom 2>/dev/null || echo 0)"
+	[ -n "$latest" ] || latest=0
+	if [ "$latest" = "0" ] || [ $((now - latest)) -gt 300 ]; then
+		wg_fault=1
+	fi
+fi
+if [ -d "$REBUILD_LED" ]; then
+	echo none > "$REBUILD_LED/trigger" 2>/dev/null || true
+	echo "$wg_fault" > "$REBUILD_LED/brightness" 2>/dev/null || true
+fi
+
+# 3. Check LM63 and HDD temperatures.
+hw=""
+for d in /sys/class/hwmon/hwmon*; do
+	[ -f "$d/name" ] || continue
+	if [ "$(cat "$d/name" 2>/dev/null)" = "lm63" ]; then
+		hw="$d"
+		break
+	fi
+done
+
+soc_mc=0
+crit_alarm=0
+if [ -n "$hw" ]; then
+	soc_mc="$(cat "$hw/temp2_input" 2>/dev/null || echo 0)"
+	crit_alarm="$(cat "$hw/temp2_crit_alarm" 2>/dev/null || echo 0)"
+fi
+
+hdd_standby="$(awk '/^ix2_hdd_standby /{print $2}' /run/metrics/smart.prom 2>/dev/null || echo 1)"
+hdd_temp="$(awk '/^ix2_hdd_temp_celsius /{print $2}' /run/metrics/smart.prom 2>/dev/null || echo 0)"
+smart_passed="$(awk '/^ix2_hdd_smart_passed /{print $2}' /run/metrics/smart.prom 2>/dev/null || echo 1)"
+
+# Temporary fan boost if awake HDD gets hot (>= 55 C); restore LUT below 50 C.
+if [ -n "$hw" ] && [ "$hdd_standby" = "0" ] && [ "$hdd_temp" -gt 0 ]; then
+	if [ "$hdd_temp" -ge 55 ]; then
+		echo 1 > "$hw/pwm1_enable" 2>/dev/null || true
+		echo 255 > "$hw/pwm1" 2>/dev/null || true
+	elif [ "$hdd_temp" -le 50 ] && [ "$(cat "$hw/pwm1_enable" 2>/dev/null)" = "1" ]; then
+		echo 2 > "$hw/pwm1_enable" 2>/dev/null || true
+	fi
+fi
+
+# Emergency thermal shutdown if SoC >= 80 C or awake HDD >= 60 C for 3 consecutive checks.
+therm_crit=0
+if [ "$soc_mc" -ge 80000 ] || { [ "$hdd_standby" = "0" ] && [ "$hdd_temp" -ge 60 ]; }; then
+	therm_crit=1
+fi
+if [ "$therm_crit" = "1" ]; then
+	cnt="$(cat "$THERM_CNT_FILE" 2>/dev/null || echo 0)"
+	cnt=$((cnt + 1))
+	echo "$cnt" > "$THERM_CNT_FILE"
+	if [ "$cnt" -ge 3 ]; then
+		logger -t ix2-health "EMERGENCY THERMAL SHUTDOWN (soc=${soc_mc}mC hdd=${hdd_temp}C)"
+		if mountpoint -q /data; then
+			printf '%s soc=%smC hdd=%sC\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$soc_mc" "$hdd_temp" > /data/last-thermal-shutdown
+		fi
+		/etc/init.d/S70restic-rest stop >/dev/null 2>&1 || true
+		sync
+		umount /mnt/backup 2>/dev/null || true
+		poweroff
+		exit 0
+	fi
+else
+	rm -f "$THERM_CNT_FILE"
+fi
+
+# 4. Critical health LED (red).
+fault=0
+if [ -f /run/storage-failed ] || ! mountpoint -q /mnt/backup; then
+	fault=1
+fi
+if [ "$smart_passed" = "0" ] || [ "$crit_alarm" = "1" ] || [ "$therm_crit" = "1" ]; then
+	fault=1
+fi
+if mountpoint -q /mnt/backup; then
+	use_pct="$(df -P /mnt/backup | awk 'NR==2 {gsub("%","",$5); print $5+0}')"
+	[ "$use_pct" -ge 90 ] && fault=1
+	if [ -s /data/restic/auth ] && ! pidof rust-restic-rest >/dev/null 2>&1; then
+		fault=1
+	fi
+fi
+
+if [ -d "$HEALTH_LED" ]; then
+	echo none > "$HEALTH_LED/trigger" 2>/dev/null || true
+	echo "$fault" > "$HEALTH_LED/brightness" 2>/dev/null || true
+fi

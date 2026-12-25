@@ -1,0 +1,2 @@
+# Advertise ix2-200.local and _http._tcp only on LAN (eth0), not WireGuard.
+MDNSD_ARGS="-i eth0"

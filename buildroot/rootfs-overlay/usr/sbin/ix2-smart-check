@@ -1,0 +1,85 @@
+#!/bin/sh
+#
+# Standby-safe SMART health collector for the single SATA backup HDD.
+# Writes Prometheus metrics to /run/metrics/smart.prom without waking a
+# spun-down drive (uses `smartctl -n standby`).
+#
+# Optional arguments:
+#   --short-test   Trigger a SMART short self-test
+#   --long-test    Trigger a SMART long self-test
+#
+
+METRICS_DIR="/run/metrics"
+OUT="$METRICS_DIR/smart.prom"
+CACHE="/run/smart.cache"
+
+[ -x /usr/sbin/smartctl ] || exit 0
+disk="$(cat /run/backup-disk 2>/dev/null || true)"
+[ -n "$disk" ] && [ -b "$disk" ] || exit 0
+
+case "${1:-}" in
+	--short-test)
+		/usr/sbin/smartctl -t short "$disk" >/dev/null 2>&1 || true
+		exit 0
+		;;
+	--long-test)
+		/usr/sbin/smartctl -t long "$disk" >/dev/null 2>&1 || true
+		exit 0
+		;;
+esac
+
+mkdir -p "$METRICS_DIR"
+
+raw="$(/usr/sbin/smartctl -n standby -H -A "$disk" 2>/dev/null)"
+rc=$?
+
+# Exit status 2 with -n standby means device is in STANDBY mode (not woken).
+if [ "$rc" -eq 2 ] || printf '%s\n' "$raw" | grep -qi 'Device is in STANDBY'; then
+	tmp="$OUT.tmp"
+	{
+		echo "# TYPE ix2_hdd_standby gauge"
+		echo "ix2_hdd_standby 1"
+		if [ -f "$CACHE" ]; then
+			cat "$CACHE"
+		fi
+	} > "$tmp"
+	mv "$tmp" "$OUT"
+	exit 0
+fi
+
+passed=0
+if printf '%s\n' "$raw" | grep -qE 'SMART overall-health self-assessment test result: PASSED|SMART Health Status: OK'; then
+	passed=1
+fi
+
+attr_val() {
+	printf '%s\n' "$raw" | awk -v name="$1" '$2 == name { print $10; exit }'
+}
+
+realloc="$(attr_val Reallocated_Sector_Ct)"
+pending="$(attr_val Current_Pending_Sector)"
+uncorr="$(attr_val Offline_Uncorrectable)"
+poh="$(attr_val Power_On_Hours)"
+temp="$(attr_val Temperature_Celsius)"
+[ -n "$temp" ] || temp="$(attr_val Airflow_Temperature_Cel)"
+
+# Strip any "(Min/Max ...)" suffix if present.
+temp="$(printf '%s' "$temp" | awk '{print $1}' | sed 's/[^0-9].*//')"
+
+{
+	echo "# TYPE ix2_hdd_smart_passed gauge"
+	echo "ix2_hdd_smart_passed $passed"
+	[ -n "$realloc" ] && echo "ix2_hdd_reallocated_sectors $realloc"
+	[ -n "$pending" ] && echo "ix2_hdd_pending_sectors $pending"
+	[ -n "$uncorr" ] && echo "ix2_hdd_uncorrectable_sectors $uncorr"
+	[ -n "$poh" ] && echo "ix2_hdd_power_on_hours $poh"
+	[ -n "$temp" ] && echo "ix2_hdd_temp_celsius $temp"
+} > "$CACHE"
+
+tmp="$OUT.tmp"
+{
+	echo "# TYPE ix2_hdd_standby gauge"
+	echo "ix2_hdd_standby 0"
+	cat "$CACHE"
+} > "$tmp"
+mv "$tmp" "$OUT"

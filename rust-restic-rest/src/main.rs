@@ -1,8 +1,10 @@
+mod auth;
 mod repo;
 mod server;
 mod sha256;
 mod uring;
 
+use auth::Auth;
 use repo::{Config, SyncGroup, SyncMode, WriteGate};
 use server::Conn;
 use std::net::TcpListener;
@@ -20,8 +22,9 @@ Minimal restic REST backend with io_uring zero-copy GET\n\n\
 USAGE:\n  rust-restic-rest [OPTIONS]\n\n\
 OPTIONS:\n\
       --path DIR                   repository data directory (default: /tmp/restic)\n\
-      --listen ADDR                listen address (default: 0.0.0.0:8000)\n\
-      --no-auth                    accepted for rest-server compatibility (no auth)\n\
+      --listen ADDR                listen address (default: [::]:8000)\n\
+      --auth-file FILE             HTTP Basic Auth file (user:pass or user:sha256:<hex>)\n\
+      --no-auth                    disable HTTP Basic Auth\n\
       --no-verify-upload           skip SHA-256 verification of uploaded blobs\n\
       --append-only                allow deleting locks only\n\
       --no-zero-copy               use sendfile() instead of io_uring splice\n\
@@ -52,7 +55,9 @@ OPTIONS:\n\
 
 fn parse_args() -> (Config, String) {
     let mut root = PathBuf::from("/tmp/restic");
-    let mut listen = "0.0.0.0:8000".to_string();
+    let mut listen = "[::]:8000".to_string();
+    let mut auth_file: Option<PathBuf> = None;
+    let mut no_auth = false;
     let mut no_verify_upload = false;
     let mut append_only = false;
     let mut zero_copy = true;
@@ -89,7 +94,14 @@ fn parse_args() -> (Config, String) {
                 }
                 listen = args[i].clone();
             }
-            "--no-auth" => {}
+            "--auth-file" => {
+                i += 1;
+                if i >= args.len() {
+                    usage();
+                }
+                auth_file = Some(PathBuf::from(&args[i]));
+            }
+            "--no-auth" => no_auth = true,
             "--no-verify-upload" => no_verify_upload = true,
             "--append-only" => append_only = true,
             "--no-zero-copy" => zero_copy = false,
@@ -180,12 +192,28 @@ fn parse_args() -> (Config, String) {
     }
 
     if let Some(rest) = listen.strip_prefix(':') {
-        listen = format!("0.0.0.0:{}", rest);
+        listen = format!("[::]:{}", rest);
     }
+
+    let auth = match (auth_file, no_auth) {
+        (Some(path), _) => match Auth::from_file(&path) {
+            Ok(a) => Some(a),
+            Err(e) => {
+                eprintln!("failed to load --auth-file: {}", e);
+                process::exit(1);
+            }
+        },
+        (None, true) => None,
+        (None, false) => {
+            eprintln!("error: specify --auth-file FILE or --no-auth");
+            process::exit(2);
+        }
+    };
 
     (
         Config {
             root,
+            auth,
             no_verify_upload,
             append_only,
             zero_copy,
@@ -225,10 +253,12 @@ fn main() {
         }
     };
     eprintln!(
-        "rust-restic-rest {} listening on {} path={} zero-copy={} verify-upload={} direct-io={} direct-xor={} align={} prealloc={} direct-syncfs={} buf-tail={} tmp-dir={} sync-mode={}({}ms/{}) max-writers={} xor-batch-kb={} buf-prealloc={} buf-dontneed={}",
+        "rust-restic-rest {} listening on {} path={} auth={} append-only={} zero-copy={} verify-upload={} direct-io={} direct-xor={} align={} prealloc={} direct-syncfs={} buf-tail={} tmp-dir={} sync-mode={}({}ms/{}) max-writers={} xor-batch-kb={} buf-prealloc={} buf-dontneed={}",
         VERSION,
         listen,
         cfg.root.display(),
+        cfg.auth.is_some(),
+        cfg.append_only,
         cfg.zero_copy,
         !cfg.no_verify_upload,
         cfg.direct_io,

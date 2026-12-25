@@ -1,0 +1,98 @@
+#!/bin/sh
+#
+# Stateless nftables host firewall for ix2-200 (no conntrack).
+#
+# Benchmarked on ix2-200: pure stateless nftables saves ~6.2 pp RX CPU vs
+# conntrack and avoids double-tracking WireGuard outer UDP + inner TCP.
+#
+# Safety: if /data/wireguard/wg0.conf is NOT present yet (unprovisioned box),
+# eth0:22 is left open so initial provisioning over LAN SSH is possible.
+# Once wg0.conf exists, eth0 only accepts port 80 (read-only status page) plus
+# stateless return traffic for DHCP, DNS, NTP, WireGuard, and HTTPS OTA.
+#
+
+NFT=/usr/sbin/nft
+[ -x "$NFT" ] || exit 0
+
+[ -f /data/config.env ] && . /data/config.env
+
+WG_HUB_PORT="${WG_HUB_PORT:-51820}"
+IX2_FIREWALL="${IX2_FIREWALL:-1}"
+
+start() {
+	if [ "$IX2_FIREWALL" = "0" ]; then
+		echo "Firewall disabled via /data/config.env"
+		return 0
+	fi
+
+	printf "Loading stateless nftables firewall: "
+
+	LAN_SSH_RULE=""
+	if [ ! -f /data/wireguard/wg0.conf ] || [ "${IX2_ALLOW_LAN_SSH:-0}" = "1" ]; then
+		LAN_SSH_RULE="iifname \"eth0\" tcp dport 22 accept"
+	fi
+
+	"$NFT" -f - <<EOF
+flush ruleset
+
+table inet filter {
+	chain input {
+		type filter hook input priority 0; policy drop;
+
+		iifname "lo" accept
+		iifname "wg0" accept
+
+		# Read-only LAN status page & mDNS (ix2-200.local) for the host site
+		iifname "eth0" tcp dport 80 accept
+		iifname "eth0" udp dport 5353 accept
+		${LAN_SSH_RULE}
+
+		# Stateless return traffic on eth0: DHCPv4/v6, DNS, NTP, WireGuard hub
+		iifname "eth0" udp sport { 53, 67, 123, 547, ${WG_HUB_PORT} } accept
+		iifname "eth0" udp dport { 68, 546 } accept
+
+		# Stateless return traffic for outbound HTTP/HTTPS (OTA & arti.ee/keys)
+		# Reject unsolicited inbound SYN packets; allow ACK/established replies.
+		iifname "eth0" tcp sport { 80, 443 } tcp flags & (syn | ack) != syn accept
+
+		# ICMP + IPv6 NDP/SLAAC
+		iifname "eth0" ip protocol icmp accept
+		iifname "eth0" ip6 nexthdr icmpv6 accept
+	}
+
+	chain forward {
+		type filter hook forward priority 0; policy drop;
+	}
+
+	chain output {
+		type filter hook output priority 0; policy accept;
+	}
+}
+EOF
+	if [ $? -eq 0 ]; then
+		echo "OK"
+	else
+		echo "FAIL"
+		return 1
+	fi
+}
+
+stop() {
+	"$NFT" flush ruleset 2>/dev/null || true
+}
+
+case "$1" in
+	start)
+		start
+		;;
+	stop)
+		stop
+		;;
+	restart|reload)
+		start
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart|reload}"
+		exit 1
+		;;
+esac

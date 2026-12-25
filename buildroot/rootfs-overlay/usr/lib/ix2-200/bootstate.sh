@@ -36,8 +36,12 @@ ix2_wait_part() {
 ix2_mount_part() {
 	part="$1"
 	mnt="$2"
+	mode="${3:-rw}"
 	mkdir -p "$mnt"
-	mount -t vfat -o rw,umask=0022 "$part" "$mnt"
+	if [ "$mode" = "rw" ] && [ -x /sbin/fsck.fat ]; then
+		/sbin/fsck.fat -a "$part" >/dev/null 2>&1 || true
+	fi
+	mount -t vfat -o "${mode},umask=0022" "$part" "$mnt"
 }
 
 ix2_umount() {
@@ -57,10 +61,12 @@ ix2_read_state() {
 	BOOT_ORDER="$(printf '%s\n' "$content" | sed -n 's/^BOOT_ORDER=//p' | head -n 1)"
 	BOOT_A_LEFT="$(printf '%s\n' "$content" | sed -n 's/^BOOT_A_LEFT=//p' | head -n 1)"
 	BOOT_B_LEFT="$(printf '%s\n' "$content" | sed -n 's/^BOOT_B_LEFT=//p' | head -n 1)"
+	UPGRADE_PENDING="$(printf '%s\n' "$content" | sed -n 's/^UPGRADE_PENDING=//p' | head -n 1)"
 
 	[ -n "$BOOT_ORDER" ] || BOOT_ORDER="A B"
 	[ -n "$BOOT_A_LEFT" ] || BOOT_A_LEFT=3
 	[ -n "$BOOT_B_LEFT" ] || BOOT_B_LEFT=3
+	[ -n "$UPGRADE_PENDING" ] || UPGRADE_PENDING=0
 	return 0
 }
 
@@ -72,9 +78,10 @@ ix2_write_state() {
 	[ -n "$BOOT_ORDER" ] || BOOT_ORDER="A B"
 	[ -n "$BOOT_A_LEFT" ] || BOOT_A_LEFT=3
 	[ -n "$BOOT_B_LEFT" ] || BOOT_B_LEFT=3
+	[ -n "$UPGRADE_PENDING" ] || UPGRADE_PENDING=0
 
-	printf 'BOOT_ORDER=%s\nBOOT_A_LEFT=%s\nBOOT_B_LEFT=%s\n' \
-		"$BOOT_ORDER" "$BOOT_A_LEFT" "$BOOT_B_LEFT" > "$new" || return 1
+	printf 'BOOT_ORDER=%s\nBOOT_A_LEFT=%s\nBOOT_B_LEFT=%s\nUPGRADE_PENDING=%s\n' \
+		"$BOOT_ORDER" "$BOOT_A_LEFT" "$BOOT_B_LEFT" "$UPGRADE_PENDING" > "$new" || return 1
 	sync
 	mv "$new" "$final" || return 1
 	sync
@@ -87,7 +94,7 @@ ix2_fetch_image() {
 
 	rm -f "$dst" || return 1
 	case "$src" in
-	http://*)
+	http://*|https://*)
 		attempt=0
 		while [ "$attempt" -lt 5 ]; do
 			if wget -T 30 -O "$dst" "$src"; then

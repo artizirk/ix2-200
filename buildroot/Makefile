@@ -2,23 +2,27 @@ BUILDROOT_VERSION ?= 2026.02.3
 BUILDROOT_DIR := $(CURDIR)/upstream
 OUTPUT_DIR ?= $(CURDIR)/output
 BR2_EXTERNAL_DIR := $(CURDIR)
-BR2_DEFCONFIG ?= $(BR2_EXTERNAL_DIR)/configs/ix2_200_debug_defconfig
+DEFCONFIG ?= ix2_200_debug_defconfig
+BR2_DEFCONFIG ?= $(BR2_EXTERNAL_DIR)/configs/$(DEFCONFIG)
 BUILDROOT_URL ?= https://github.com/buildroot/buildroot.git
 
 BUILDROOT_MAKE = $(MAKE) -C $(BUILDROOT_DIR) \
 	O=$(OUTPUT_DIR) \
 	BR2_EXTERNAL=$(BR2_EXTERNAL_DIR)
 
-.PHONY: all upstream defconfig menuconfig olddefconfig savedefconfig \
+.PHONY: all prod upstream defconfig prod-defconfig menuconfig olddefconfig savedefconfig \
 	linux-rebuild busybox-rebuild clean distclean
 
 all: upstream
 	@if [ ! -f $(OUTPUT_DIR)/.config ] || \
 	    [ $(BR2_DEFCONFIG) -nt $(OUTPUT_DIR)/.config ]; then \
 		echo "Updating configuration from $(BR2_DEFCONFIG)"; \
-		$(BUILDROOT_MAKE) ix2_200_debug_defconfig; \
+		$(BUILDROOT_MAKE) $(DEFCONFIG); \
 	fi
 	$(BUILDROOT_MAKE)
+
+prod:
+	$(MAKE) DEFCONFIG=ix2_200_prod_defconfig OUTPUT_DIR=$(CURDIR)/output-prod all
 
 upstream: $(BUILDROOT_DIR)/Makefile
 	@if ! grep -q 'enable-ktls' $(BUILDROOT_DIR)/package/libopenssl/libopenssl.mk; then \
@@ -31,7 +35,10 @@ $(BUILDROOT_DIR)/Makefile:
 		$(BUILDROOT_URL) $(BUILDROOT_DIR)
 
 defconfig: upstream
-	$(BUILDROOT_MAKE) ix2_200_debug_defconfig
+	$(BUILDROOT_MAKE) $(DEFCONFIG)
+
+prod-defconfig:
+	$(MAKE) DEFCONFIG=ix2_200_prod_defconfig OUTPUT_DIR=$(CURDIR)/output-prod defconfig
 
 menuconfig: upstream
 	$(BUILDROOT_MAKE) menuconfig
