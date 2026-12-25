@@ -52,6 +52,16 @@ if [ -f "$TARGET_DIR/etc/shadow" ] && grep -q '^root::' "$TARGET_DIR/etc/shadow"
 	sed -i 's/^root::/root:!:/' "$TARGET_DIR/etc/shadow"
 fi
 
+# If dhcpcd is installed (prod image), let S41dhcpcd own eth0 exclusively
+# (IPv4 + IPv6 SLAAC/RDNSS/DHCPv6) so S40network never starts udhcpc too.
+if [ -x "$TARGET_DIR/sbin/dhcpcd" ] || [ -x "$TARGET_DIR/usr/sbin/dhcpcd" ]; then
+	cat > "$TARGET_DIR/etc/network/interfaces" <<'EOF'
+# Managed by dhcpcd (S41dhcpcd) for dual-stack and IPv6-only RDNSS support.
+auto lo
+iface lo inet loopback
+EOF
+fi
+
 rm -f "$TARGET_DIR/etc/init.d/S50sshd" \
 	"$TARGET_DIR/etc/init.d/S15watchdog" \
 	"$TARGET_DIR/etc/init.d/S25ix2-slot" \
