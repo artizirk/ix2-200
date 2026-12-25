@@ -31,9 +31,9 @@ start() {
 		return 0
 	fi
 
-	IO_FLAG="--direct-io"
+	IO_FLAG="--direct-io --max-concurrent-writes 1"
 	if [ -c /dev/xor_dio ] && [ "${RESTIC_USE_XOR_DIO:-1}" = "1" ]; then
-		IO_FLAG="--direct-xor"
+		IO_FLAG="--direct-xor --xor-batch-kb 2048 --max-concurrent-writes 1"
 	fi
 
 	EXTRA_FLAGS="${RESTIC_EXTRA_FLAGS:-}"

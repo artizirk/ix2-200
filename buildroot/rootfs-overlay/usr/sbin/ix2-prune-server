@@ -18,8 +18,8 @@ PORT="${1:-8001}"
 mountpoint -q /mnt/backup || { echo "error: /mnt/backup not mounted" >&2; exit 1; }
 [ -s "$AUTH_FILE" ] || { echo "error: $AUTH_FILE missing" >&2; exit 1; }
 
-IO_FLAG="--direct-io"
-[ -c /dev/xor_dio ] && [ "${RESTIC_USE_XOR_DIO:-1}" = "1" ] && IO_FLAG="--direct-xor"
+IO_FLAG="--direct-io --max-concurrent-writes 1"
+[ -c /dev/xor_dio ] && [ "${RESTIC_USE_XOR_DIO:-1}" = "1" ] && IO_FLAG="--direct-xor --xor-batch-kb 2048 --max-concurrent-writes 1"
 
 echo "Starting temporary RW rust-restic-rest on 127.0.0.1:${PORT} (Ctrl-C to stop)..." >&2
 exec /usr/sbin/rust-restic-rest \

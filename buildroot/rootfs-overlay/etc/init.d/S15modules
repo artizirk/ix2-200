@@ -5,14 +5,14 @@
 
 case "$1" in
 	start)
-		if modprobe xor_dio 2>/dev/null; then
-			echo "Loaded xor_dio kernel module"
+		if modprobe xor_dio staging_kb=2048 2>/dev/null; then
+			echo "Loaded xor_dio kernel module (staging_kb=2048)"
 		fi
 		;;
 	stop)
 		;;
 	restart|reload)
-		modprobe xor_dio 2>/dev/null || true
+		modprobe xor_dio staging_kb=2048 2>/dev/null || true
 		;;
 	*)
 		echo "Usage: $0 {start|stop|restart|reload}"

@@ -59,16 +59,19 @@ start() {
 	disk="$(parent_disk "$dev")"
 	printf '%s\n' "$disk" > /run/backup-disk
 
-	# Configure idle spindown only on rotational disks (HDDs, not SSDs).
+	# Configure HDD scheduler, read-ahead, and idle spindown on rotational disks.
 	disk_name="$(basename "$disk")"
 	if [ "$(cat "/sys/block/$disk_name/queue/rotational" 2>/dev/null || echo 0)" = "1" ]; then
+		echo mq-deadline > "/sys/block/$disk_name/queue/scheduler" 2>/dev/null || true
+		echo 4096 > "/sys/block/$disk_name/queue/read_ahead_kb" 2>/dev/null || true
 		if [ -x /sbin/hdparm ] && [ "${HDD_SPINDOWN:-0}" -gt 0 ]; then
 			/sbin/hdparm -S "$HDD_SPINDOWN" "$disk" >/dev/null 2>&1 || true
 		fi
 	fi
 
-	if mount -t xfs -o noatime,nodiratime "$dev" "$BACKUP_MNT"; then
-		echo "Mounted $dev on $BACKUP_MNT (xfs, noatime)"
+	XFS_OPTS="${BACKUP_MOUNT_OPTS:-noatime,nodiratime,inode32,logbufs=8,logbsize=256k,allocsize=64m,largeio}"
+	if mount -t xfs -o "$XFS_OPTS" "$dev" "$BACKUP_MNT"; then
+		echo "Mounted $dev on $BACKUP_MNT (xfs, $XFS_OPTS)"
 		mkdir -p "$BACKUP_MNT/restic-repo"
 		chmod 0750 "$BACKUP_MNT/restic-repo"
 	else

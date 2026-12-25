@@ -83,10 +83,14 @@ IX2_OTA_URL="https://ix2-200.arti.ee/prod/latest.txt"
 ```
 
 ### 2.5 Format the Single SATA Backup HDD (XFS)
+Use XFS with the minimum AG count (`agcount=ceil(disk_TiB)`, max 1 TiB per AG —
+so `agcount=2` for 2 TB, `4` for 4 TB), internal log in AG 0 (`-l agnum=0`)
+beside `repo/.tmp/`, and `reflink=0,rmapbt=0` (benchmarked at 83.3 MiB/s backup
+and 94–96 MiB/s cold restore on a 2 TB WD Red):
 ```sh
 # Identify the SATA disk (NOT the USB boot stick!):
 lsblk -o NAME,SIZE,TRAN,MODEL
-mkfs.xfs -L IX2DATA /dev/sdX1
+mkfs.xfs -f -d agcount=2 -l agnum=0 -m reflink=0,rmapbt=0 -L IX2DATA /dev/sdX1
 /etc/init.d/S20storage start
 ```
 
@@ -118,7 +122,7 @@ fw_setenv bootcmd 'bootflow scan -lb; echo USB boot failed, trying HTTP recovery
 ### Backup Clients (Append-Only on `wg0:8000`)
 ```sh
 RESTIC_PASSWORD=... restic -r rest:http://backup:STRONG_PASSWORD@10.77.0.2:8000/ init
-RESTIC_PASSWORD=... restic -r rest:http://backup:STRONG_PASSWORD@10.77.0.2:8000/ backup /srv/data
+RESTIC_PASSWORD=... restic -r rest:http://backup:STRONG_PASSWORD@10.77.0.2:8000/ backup --pack-size 64 /srv/data
 ```
 Port `8000` is strictly `--append-only`: clients cannot delete or modify snapshots.
 

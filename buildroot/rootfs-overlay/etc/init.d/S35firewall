@@ -5,10 +5,9 @@
 # Benchmarked on ix2-200: pure stateless nftables saves ~6.2 pp RX CPU vs
 # conntrack and avoids double-tracking WireGuard outer UDP + inner TCP.
 #
-# Safety: if /data/wireguard/wg0.conf is NOT present yet (unprovisioned box),
-# eth0:22 is left open so initial provisioning over LAN SSH is possible.
-# Once wg0.conf exists, eth0 only accepts port 80 (read-only status page) plus
-# stateless return traffic for DHCP, DNS, NTP, WireGuard, and HTTPS OTA.
+# Once active, eth0 accepts port 22 (key-only SSH), port 80 (read-only status
+# page), mDNS (5353), plus stateless return traffic for DHCP, DNS, NTP,
+# WireGuard, and HTTPS OTA. Restic (:8000) and Prometheus (:9100) are wg0-only.
 #
 
 NFT=/usr/sbin/nft
@@ -27,11 +26,6 @@ start() {
 
 	printf "Loading stateless nftables firewall: "
 
-	LAN_SSH_RULE=""
-	if [ ! -f /data/wireguard/wg0.conf ] || [ "${IX2_ALLOW_LAN_SSH:-0}" = "1" ]; then
-		LAN_SSH_RULE="iifname \"eth0\" tcp dport 22 accept"
-	fi
-
 	"$NFT" -f - <<EOF
 flush ruleset
 
@@ -42,10 +36,9 @@ table inet filter {
 		iifname "lo" accept
 		iifname "wg0" accept
 
-		# Read-only LAN status page & mDNS (ix2-200.local) for the host site
-		iifname "eth0" tcp dport 80 accept
+		# Key-only SSH, read-only LAN status page, and mDNS (ix2-200.local)
+		iifname "eth0" tcp dport { 22, 80 } accept
 		iifname "eth0" udp dport 5353 accept
-		${LAN_SSH_RULE}
 
 		# Stateless return traffic on eth0: DHCPv4/v6, DNS, NTP, WireGuard hub
 		iifname "eth0" udp sport { 53, 67, 123, 547, ${WG_HUB_PORT} } accept
