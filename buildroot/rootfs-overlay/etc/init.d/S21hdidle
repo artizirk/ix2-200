@@ -1,0 +1,60 @@
+#!/bin/sh
+#
+# Start the backup HDD idle spindown daemon (force STANDBY IMMEDIATE
+# after HDD_SPINDOWN * 5s without block I/O). Runs after S20storage has
+# mounted /mnt/backup and identified the backing disk in /run/backup-disk.
+#
+
+[ -f /data/config.env ] && . /data/config.env
+
+BIN="/usr/sbin/ix2-hdd-idle"
+PIDFILE="/var/run/ix2-hdd-idle.pid"
+
+[ -x "$BIN" ] || exit 0
+
+start() {
+	disk="$(cat /run/backup-disk 2>/dev/null || true)"
+	if [ -z "$disk" ] || [ ! -b "$disk" ]; then
+		return 0
+	fi
+	disk_name="$(basename "$disk")"
+	if [ "$(cat "/sys/block/$disk_name/queue/rotational" 2>/dev/null || echo 0)" != "1" ]; then
+		return 0
+	fi
+	if [ "${HDD_SPINDOWN:-180}" -le 0 ]; then
+		return 0
+	fi
+
+	printf "Starting ix2-hdd-idle: "
+	start-stop-daemon -S -b -m -p "$PIDFILE" -x "$BIN" -- "$disk"
+	if [ $? -eq 0 ]; then
+		echo "OK"
+	else
+		echo "FAIL"
+		return 1
+	fi
+}
+
+stop() {
+	printf "Stopping ix2-hdd-idle: "
+	start-stop-daemon -K -q -p "$PIDFILE" 2>/dev/null || true
+	rm -f "$PIDFILE"
+	echo "OK"
+}
+
+case "$1" in
+	start)
+		start
+		;;
+	stop)
+		stop
+		;;
+	restart|reload)
+		stop
+		start
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart|reload}"
+		exit 1
+		;;
+esac

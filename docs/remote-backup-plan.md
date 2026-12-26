@@ -120,7 +120,8 @@ Keep `buildroot/configs/ix2_200_debug_defconfig` untouched for lab/benchmarking,
   - Create `/mnt/backup/restic-repo` if missing; if mount fails, set a flag `/run/storage-failed` (triggers red health LED, sets Prometheus `ix2_storage_mounted 0`, and prevents `rust-restic-rest` from starting against RAM tmpfs!).
 
 ### 3.2 Spinning HDD Spindown & Tuning
-- Apply `hdparm -S 180` (15 min idle spindown; configurable in `/data/config.env`) on the SATA HDD in `S20storage` after verifying `/sys/block/<dev>/queue/rotational == 1`.
+- Apply `hdparm -S 180` (15 min idle spindown; configurable in `/data/config.env`) on the SATA HDD in `S20storage` after verifying `/sys/block/<dev>/queue/rotational == 1`. Note: WD Red/Green firmware accepts `hdparm -S` but does not reliably honor the ATA standby timer (small `-S` values are ignored/remapped and large values may not trigger at all); `hdparm -y` works.
+- `S21hdidle` starts `ix2-hdd-idle`, which polls `/proc/diskstats` and issues `hdparm -y` (STANDBY IMMEDIATE) after `HDD_SPINDOWN * 5` seconds without block I/O (15 min by default), so spindown works even when `-S` is ignored.
 - Ensure nothing in the OS touches `/mnt/backup` periodically (no cron `find`, no `df` if it wakes disk — note `statvfs()` on a mounted XFS superblock reads from kernel memory without waking the drive, whereas `smartctl` *must* use `-n standby`).
 - Ensure `rust-restic-rest` runs with `--direct-io` (and default `--tmp-dir`, `--direct-prealoc`, `--direct-syncfs`, `--direct-buffered-tail`) for optimal single-HDD XFS outer-track throughput and crash durability.
 

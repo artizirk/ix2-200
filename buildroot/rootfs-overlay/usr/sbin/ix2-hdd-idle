@@ -1,0 +1,86 @@
+#!/bin/sh
+#
+# Force standby on the backup HDD after an idle period.
+#
+# Some WD Red/Green drives accept `hdparm -S` but never honor the ATA
+# standby timer (WD firmware quirk), while `hdparm -y` (STANDBY IMMEDIATE)
+# works reliably. Poll /proc/diskstats and issue `hdparm -y` after
+# HDD_SPINDOWN * 5 seconds with no block I/O, matching the existing
+# HDD_SPINDOWN units from /data/config.env.
+#
+
+if [ -z "${HDD_SPINDOWN:-}" ] && [ -f /data/config.env ]; then
+	. /data/config.env
+fi
+
+DISK="${1:-$(cat /run/backup-disk 2>/dev/null || true)}"
+[ -n "$DISK" ] && [ -b "$DISK" ] || exit 0
+
+SPINDOWN="${HDD_SPINDOWN:-180}"
+case "$SPINDOWN" in
+	''|*[!0-9]*) exit 1 ;;
+esac
+[ "$SPINDOWN" -gt 0 ] || exit 0
+
+IDLE_LIMIT=$((SPINDOWN * 5))
+POLL="${HDD_IDLE_POLL:-5}"
+DISK_NAME="$(basename "$DISK")"
+
+# Fields after device name: reads completed ($4), writes completed ($8),
+# discards completed ($15), flushes completed ($19), I/Os in progress ($12).
+read_stats() {
+	awk -v d="$DISK_NAME" '
+		$3 == d {
+			print ($4 + $8 + $15 + $19), $12
+			exit
+		}
+	' /proc/diskstats
+}
+
+set -- $(read_stats)
+last_ops="${1:-0}"
+last_inflight="${2:-0}"
+idle=0
+asleep=0
+
+while true; do
+	sleep "$POLL"
+	cur="$(read_stats)"
+	[ -n "$cur" ] || continue
+	set -- $cur
+	ops="${1:-0}"
+	inflight="${2:-0}"
+
+	if [ "$ops" != "$last_ops" ] || [ "$inflight" -gt 0 ] || [ "$last_inflight" -gt 0 ]; then
+		last_ops="$ops"
+		last_inflight="$inflight"
+		idle=0
+		asleep=0
+		continue
+	fi
+	last_ops="$ops"
+	last_inflight="$inflight"
+
+	[ "$asleep" = "1" ] && continue
+
+	idle=$((idle + POLL))
+	[ "$idle" -ge "$IDLE_LIMIT" ] || continue
+
+	# Re-check right before sleeping to avoid racing with new I/O.
+	cur="$(read_stats)"
+	set -- $cur
+	if [ "${1:-0}" != "$last_ops" ] || [ "${2:-0}" -gt 0 ]; then
+		last_ops="${1:-0}"
+		last_inflight="${2:-0}"
+		idle=0
+		continue
+	fi
+
+	if /sbin/hdparm -y "$DISK" >/dev/null 2>&1; then
+		logger -t ix2-hdd-idle "spun down $DISK after ${idle}s idle" 2>/dev/null || true
+		asleep=1
+	else
+		logger -t ix2-hdd-idle "hdparm -y failed on $DISK" 2>/dev/null || true
+	fi
+	idle=0
+done

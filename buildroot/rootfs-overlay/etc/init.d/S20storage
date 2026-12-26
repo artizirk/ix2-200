@@ -59,7 +59,9 @@ start() {
 	disk="$(parent_disk "$dev")"
 	printf '%s\n' "$disk" > /run/backup-disk
 
-	# Configure HDD scheduler, read-ahead, and idle spindown on rotational disks.
+	# Configure HDD scheduler, read-ahead, and best-effort ATA standby timer on
+	# rotational disks. WD Red/Green drives ignore -S; S21hdidle (ix2-hdd-idle)
+	# enforces spindown with `hdparm -y` after the same idle period.
 	disk_name="$(basename "$disk")"
 	if [ "$(cat "/sys/block/$disk_name/queue/rotational" 2>/dev/null || echo 0)" = "1" ]; then
 		echo mq-deadline > "/sys/block/$disk_name/queue/scheduler" 2>/dev/null || true
