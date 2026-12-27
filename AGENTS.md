@@ -65,7 +65,8 @@ altbootcmd=setenv autoload no; if dhcp; then if wget ${scriptaddr} http://ix2-20
   (`udhcpc`) and gets an address from the LAN DHCP server instead (currently
   `192.168.122.101`, reachable for SSH as `root`/`root`). Power-cycle via the
   WiFi relay at `http://192.168.122.219/`; serial console is `/dev/ttyUSB0` at
-  115200 8N1 (`bt`).
+  115200 8N1 (`bt`). The production board is also always reachable for admin
+  SSH (`root`, key-only) over the WireGuard VPN at `172.20.1.151`.
 - `boot.scr.uimg` comes from `buildroot/board/ix2-200/boot.cmd`. It sets
   `loadaddr=0x08000000`, `bootargs=console=ttyS0,115200n8`, leaves the U-Boot
   default 500 ms white power LED blink active, TFTPs the FIT image `image.itb`,

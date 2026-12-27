@@ -126,11 +126,19 @@ RESTIC_PASSWORD=... restic -r rest:http://backup:STRONG_PASSWORD@10.77.0.2:8000/
 ```
 Port `8000` is strictly `--append-only`: clients cannot delete or modify snapshots.
 
+### Admin SSH over WireGuard VPN
+The production board is always reachable over the WireGuard VPN at
+`172.20.1.151` (SSH as `root`, key-only). Use this address for administration
+(including OTA triggers) instead of relying on its remote LAN IP:
+```sh
+ssh root@172.20.1.151
+```
+
 ### Admin Prune & Integrity Check (Temporary SSH-Tunneled RW on `127.0.0.1:8001`)
 Run from the hub/admin machine (keeps heavy prune RAM usage off the 256 MB ix2-200):
 ```sh
 # Terminal 1: open temporary localhost-only RW endpoint
-ssh -L 8001:127.0.0.1:8001 root@10.77.0.2 /usr/sbin/ix2-prune-server
+ssh -L 8001:127.0.0.1:8001 root@172.20.1.151 /usr/sbin/ix2-prune-server
 
 # Terminal 2: prune and verify
 RESTIC_PASSWORD=... restic -r rest:http://backup:STRONG_PASSWORD@127.0.0.1:8001/ \
@@ -156,10 +164,16 @@ The NAS checks `https://ix2-200.arti.ee/prod/latest.txt` daily at 05:00 (+ rando
 jitter), verifies SHA-256, skips if any restic lock or `:8000`/`:8001` connection
 is active, flashes the inactive USB slot, sets `UPGRADE_PENDING=1`, and reboots.
 
+To trigger an immediate OTA check/update over the WireGuard VPN:
+```sh
+ssh root@172.20.1.151 /usr/sbin/ix2-auto-update --now
+```
+
 ---
 
 ## 6. Host Site Quick Reference ("Friend Recovery Card")
 
+- **Admin SSH**: `ssh root@172.20.1.151` over the WireGuard VPN (key-only).
 - **Status page**: Open `http://<nas-lan-ip>/` in a browser for read-only status
   (IPv4/IPv6, WireGuard connection, temperatures, fan PWM, disk space & SMART).
 - **Front LEDs**:
